@@ -1,5 +1,18 @@
 # Tracearr Fork Information
 
+## December 3, 2026 — Dispatcharr: only channel uuids sent to channel lookups
+
+Reported upstream as d4rk-4lchemy/Tracearr#24. A single stream previewed in Dispatcharr reports a
+64-character stream hash as its `channel_id`, where channels report a uuid. Tracearr sent those
+ids on to `by-uuids` and `current-programs`, which reject the whole request when any id is not a
+uuid, so while a preview played every live channel lost its logo and programme title. The
+fork-only lookup for Streaming Now's channel names and logos had the same gap.
+
+All three now send only uuids, so a previewed stream shows without a logo or title and the
+channels around it keep theirs. A lookup that fails is now logged once per server until it works
+again, where before it failed silently. Unit tests cover a uuid sent beside a stream hash; it has
+not been reproduced on a running server.
+
 ## November 28, 2026 — Release v3.3.0-r1
 
 On upstream 3.3.0 (`68e71568`), Connor's release. It carries every entry from November 26 to 28
