@@ -267,7 +267,7 @@ describe('DispatcharrClient.getOverview', () => {
         jsonResponse({
           channels: [
             {
-              channel_id: 'uuid-espn',
+              channel_id: '3e5f0a2c-7b1d-4c9e-a6f8-0d2b4e6a8c10',
               m3u_profile_id: 11,
               started_at: 1795000000,
               clients: [
@@ -285,7 +285,7 @@ describe('DispatcharrClient.getOverview', () => {
           { id: 9, username: 'Anonymous' },
         ]),
       '/api/channels/channels/by-uuids/': () =>
-        jsonResponse([{ uuid: 'uuid-espn', name: 'ESPN', logo_id: 42 }]),
+        jsonResponse([{ uuid: '3e5f0a2c-7b1d-4c9e-a6f8-0d2b4e6a8c10', name: 'ESPN', logo_id: 42 }]),
       '/proxy/vod/stats/': () => jsonResponse({ vod_connections: [] }),
       '/proxy/stats/': () => jsonResponse({ catchup: { timeshift_sessions: [] } }),
     });
@@ -299,7 +299,7 @@ describe('DispatcharrClient.getOverview', () => {
     const { streams } = await client.getOverview();
     expect(streams).toEqual([
       {
-        key: 'live:uuid-espn',
+        key: 'live:3e5f0a2c-7b1d-4c9e-a6f8-0d2b4e6a8c10',
         kind: 'live',
         title: 'ESPN',
         logoPath: '/api/channels/logos/42/cache/',
