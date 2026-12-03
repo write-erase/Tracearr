@@ -1,5 +1,13 @@
 # Tracearr Fork Information
 
+## December 3, 2026 — E2E seed waits for library_stats_daily to exist
+
+Shard 3 of the E2E run failed on "relation library_stats_daily does not exist". The server
+creates that aggregate on start, after it begins listening, and Playwright seeds the database as
+soon as the port answers, so the seed can get there first. The seed's refresh now also waits
+when the aggregate doesn't exist yet, as it already did for a concurrent refresh (#79), and waits
+up to a minute rather than ten seconds. The other two shards passed in the same run.
+
 ## December 3, 2026 — Dispatcharr: only channel uuids sent to channel lookups
 
 Reported upstream as d4rk-4lchemy/Tracearr#24. A single stream previewed in Dispatcharr reports a
