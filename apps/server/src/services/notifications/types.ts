@@ -27,6 +27,7 @@ import type {
   MediaEventPayload,
   MediaUpgradedPayload,
   DvrAlertPayload,
+  DvrSourceConflict,
   NewDevicePayload,
   NewsletterSendPayload,
   NotificationEvent,
@@ -217,6 +218,53 @@ function lineupVariable(
   pick: (change: LineupSourceChange) => string[]
 ): string {
   return (changes ?? []).flatMap(pick).join(', ');
+}
+
+/**
+ * When a recording starts, for an alert people read later: "Fri, Dec 5, 6:00 PM CST", in the
+ * server's time zone (TZ, as the Docker examples set it), naming the zone so UTC isn't mistaken
+ * for local time (fork).
+ */
+export function formatConflictTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  let timeZone = process.env.TZ || 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+  } catch {
+    timeZone = 'UTC';
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+    timeZoneName: 'short',
+  })
+    .format(date)
+    .replace(/\s/g, ' ');
+}
+
+/**
+ * One line per source: "HDHomeRun on Den DVR has 2 tuners, and 3 recordings overlap: News 9 at 6
+ * (ch 2, Fri, Dec 5, 6:00 PM CST), …" (fork).
+ */
+export function describeTunerConflicts(serverName: string, conflicts: DvrSourceConflict[]): string {
+  return conflicts
+    .map((conflict) => {
+      const tuners = `${conflict.tuners} ${conflict.tuners === 1 ? 'tuner' : 'tuners'}`;
+      const recordings = conflict.recordings.map((recording) => {
+        const where = recording.channel ? `ch ${recording.channel}, ` : '';
+        return `${recording.title} (${where}${formatConflictTime(recording.startsAt)})`;
+      });
+      return (
+        `${conflict.source} on ${serverName} has ${tuners}, and ${conflict.overlapping} ` +
+        `recordings overlap: ${lineupList(recordings)}`
+      );
+    })
+    .join('\n');
 }
 
 /**
@@ -480,6 +528,18 @@ export const PayloadBuilders = {
         message: describeLineupChanges(ctx.serverName, ctx.lineup ?? []),
         severity: 'warning' as const,
       },
+      tuner_conflict: {
+        title: 'Tuner conflict ahead',
+        message: describeTunerConflicts(ctx.serverName, ctx.conflicts ?? []),
+        severity: 'warning' as const,
+      },
+      provider_full: {
+        title: 'M3U account full',
+        message: ctx.provider
+          ? `${ctx.provider.name} on ${ctx.serverName} has all ${ctx.provider.limit} of its connections in use; Dispatcharr can't open another stream from it until one frees up`
+          : `An M3U account on ${ctx.serverName} has all of its connections in use`,
+        severity: 'warning' as const,
+      },
     }[ctx.kind];
     return {
       event: 'dvr_alert',
@@ -722,6 +782,14 @@ function variablesOf(event: NotificationEvent): Record<string, string> {
         'lineup.moved': lineupVariable(d.lineup, (c) =>
           c.moved.map((m) => `${m.name} ${m.from} → ${m.to}`)
         ),
+        'conflict.summary': d.conflicts ? describeTunerConflicts(d.serverName, d.conflicts) : '',
+        'conflict.sources': (d.conflicts ?? []).map((c) => c.source).join(', '),
+        'conflict.recordings': (d.conflicts ?? [])
+          .flatMap((c) => c.recordings.map((r) => r.title))
+          .join(', '),
+        'provider.name': d.provider?.name ?? '',
+        'provider.inUse': d.provider ? String(d.provider.inUse) : '',
+        'provider.limit': d.provider ? String(d.provider.limit) : '',
       };
     }
     case 'newsletter_send': {

@@ -318,6 +318,8 @@ function nativeEventFor(context: EvaluationContext): NotificationEvent | null {
           freePercent: null,
           thresholdPercent: null,
           lineup: null,
+          conflicts: null,
+          provider: null,
         },
       };
     case 'dvr.disk_low':
@@ -343,6 +345,8 @@ function nativeEventFor(context: EvaluationContext): NotificationEvent | null {
               ? context.triggerNode.params.percent
               : (trigger.crossed[0] ?? null),
           lineup: null,
+          conflicts: null,
+          provider: null,
         },
       };
     case 'dvr.lineup_changed':
@@ -362,6 +366,30 @@ function nativeEventFor(context: EvaluationContext): NotificationEvent | null {
           freePercent: null,
           thresholdPercent: null,
           lineup: trigger.changes,
+          conflicts: null,
+          provider: null,
+        },
+      };
+    case 'dvr.tuner_conflict':
+    case 'dispatcharr.provider_full':
+      return {
+        type: 'dvr_alert',
+        payload: {
+          serverId: trigger.server.id,
+          serverName: trigger.server.name,
+          serverType: trigger.server.type,
+          kind: trigger.type === 'dvr.tuner_conflict' ? 'tuner_conflict' : 'provider_full',
+          jobId: null,
+          recordingTitle: null,
+          channel: null,
+          error: null,
+          freeBytes: null,
+          totalBytes: null,
+          freePercent: null,
+          thresholdPercent: null,
+          lineup: null,
+          conflicts: trigger.type === 'dvr.tuner_conflict' ? trigger.conflicts : null,
+          provider: trigger.type === 'dispatcharr.provider_full' ? trigger.provider : null,
         },
       };
     case 'tracearr.update_available':

@@ -333,6 +333,32 @@ describe('DispatcharrClient.getOverview', () => {
 
     await expect(client.getOverview()).rejects.toThrow();
   });
+  it('counts the provider connections for the account full alert the way the card does (fork)', async () => {
+    mockDispatcharr();
+    const client = new DispatcharrClient({ url: 'http://dispatcharr:9191', token: 'api-key' });
+
+    const [overview, usage] = [await client.getOverview(), await client.getProviderUsage()];
+    expect(usage).toEqual(overview.providers);
+    expect(usage[0]).toMatchObject({ id: 1, inUse: 2, maxStreams: 2 });
+  });
+
+  it('gives the alert no count when the live streams cannot be read (fork)', async () => {
+    mockDispatcharr({ '/proxy/ts/status': () => new Response('down', { status: 500 }) });
+    const client = new DispatcharrClient({ url: 'http://dispatcharr:9191', token: 'api-key' });
+
+    await expect(client.getProviderUsage()).rejects.toThrow();
+  });
+
+  it('still counts the live streams when VOD and catch-up cannot be read (fork)', async () => {
+    mockDispatcharr({
+      '/proxy/vod/stats/': () => new Response('down', { status: 500 }),
+      '/proxy/stats/': () => new Response('down', { status: 500 }),
+    });
+    const client = new DispatcharrClient({ url: 'http://dispatcharr:9191', token: 'api-key' });
+
+    const usage = await client.getProviderUsage();
+    expect(usage[0]?.inUse).not.toBeNull();
+  });
 });
 
 describe('buildStreams', () => {

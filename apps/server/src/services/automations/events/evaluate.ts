@@ -12,6 +12,8 @@ import type {
   DvrDiskLowEvent,
   DvrDiskOkEvent,
   DvrLineupChangedEvent,
+  DvrTunerConflictEvent,
+  DispatcharrProviderFullEvent,
   DvrRecordingFailedEvent,
   DvrRecordingGlitchEvent,
   DvrRecordingMissedEvent,
@@ -69,7 +71,9 @@ export type ServerEvaluatingEvent =
   | DvrRecordingCompletedEvent
   | DvrDiskLowEvent
   | DvrDiskOkEvent
-  | DvrLineupChangedEvent;
+  | DvrLineupChangedEvent
+  | DvrTunerConflictEvent
+  | DispatcharrProviderFullEvent;
 
 /** The events about one library item on a server. */
 export type MediaEvaluatingEvent = MediaAddedEvent | MediaUpgradedEvent;

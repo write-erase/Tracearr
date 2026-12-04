@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   countTunersInUse,
   findTunerConflicts,
+  groupTunerConflicts,
   parseDisk,
   parseDvrJobStatuses,
   parseJobs,
@@ -311,6 +312,43 @@ describe('findTunerConflicts', () => {
       NOW
     );
     expect(conflicts.size).toBe(0);
+  });
+
+  it('groups the conflicts per source for the alert, soonest first (fork)', () => {
+    const jobs = [
+      job('c', 2, 4, '5'),
+      job('a', 1, 3, '2'),
+      job('b', 1.5, 2.5, '4', { title: 'News' }),
+      job('alone', 10, 11, '9'),
+    ];
+    const groups = groupTunerConflicts(jobs, findTunerConflicts(jobs, [hdhr(2)], NOW), NOW);
+    expect(groups).toEqual([
+      {
+        source: 'HDHomeRun',
+        tuners: 2,
+        overlapping: 3,
+        recordings: [
+          {
+            jobId: 'a',
+            title: 'a',
+            channel: '2',
+            startsAt: new Date((NOW + HOUR) * 1000).toISOString(),
+          },
+          {
+            jobId: 'b',
+            title: 'News',
+            channel: '4',
+            startsAt: new Date((NOW + 1.5 * HOUR) * 1000).toISOString(),
+          },
+          {
+            jobId: 'c',
+            title: 'c',
+            channel: '5',
+            startsAt: new Date((NOW + 2 * HOUR) * 1000).toISOString(),
+          },
+        ],
+      },
+    ]);
   });
 
   it('counts a recording already running against later ones', () => {

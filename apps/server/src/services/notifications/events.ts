@@ -105,7 +105,38 @@ export interface NewsletterSendPayload {
   historyUrl: string | null;
 }
 
-/** What a Channels DVR alert says; which fields are set follows the kind. */
+/** One upcoming recording in a tuner conflict (fork). */
+export interface DvrConflictRecording {
+  jobId: string;
+  title: string;
+  channel: string | null;
+  /** ISO time the recording starts, padding included */
+  startsAt: string;
+}
+
+/** A source's upcoming recordings that, at some moment, need more tuners than it has (fork). */
+export interface DvrSourceConflict {
+  /** The source's name, as Channels shows it */
+  source: string;
+  tuners: number;
+  /** The most recordings that overlap at once on the source */
+  overlapping: number;
+  /** Every recording in conflict on the source, soonest first */
+  recordings: DvrConflictRecording[];
+}
+
+/** A Dispatcharr M3U account and its provider connections (fork). */
+export interface DispatcharrProviderSubject {
+  id: number;
+  name: string;
+  inUse: number;
+  limit: number;
+}
+
+/**
+ * What a Channels DVR alert says; which fields are set follows the kind. The fork's Dispatcharr
+ * alert (provider_full) rides on the same notification type rather than adding a second one.
+ */
 export interface DvrAlertPayload {
   serverId: string;
   serverName: string;
@@ -119,7 +150,9 @@ export interface DvrAlertPayload {
     | 'recording_completed'
     | 'disk_low'
     | 'disk_ok'
-    | 'lineup_changed';
+    | 'lineup_changed'
+    | 'tuner_conflict'
+    | 'provider_full';
   /** Recording alerts */
   jobId: string | null;
   recordingTitle: string | null;
@@ -133,6 +166,10 @@ export interface DvrAlertPayload {
   thresholdPercent: number | null;
   /** Lineup alerts: what changed, per source */
   lineup: LineupSourceChange[] | null;
+  /** Tuner conflict alerts: per source, the recordings in conflict */
+  conflicts: DvrSourceConflict[] | null;
+  /** Dispatcharr provider alerts: the account that's full */
+  provider: DispatcharrProviderSubject | null;
 }
 
 export type NotificationEvent =

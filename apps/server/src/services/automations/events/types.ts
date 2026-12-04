@@ -11,7 +11,11 @@ import type { sessions } from '../../../db/schema.js';
 import type { ActionResult } from '../executors/index.js';
 import type { MediaQuality, MediaSubject } from '../types.js';
 import type { ViolationInsertResult } from '../../../jobs/poller/violations.js';
-import type { NewsletterSendPayload } from '../../notifications/events.js';
+import type {
+  DispatcharrProviderSubject,
+  DvrSourceConflict,
+  NewsletterSendPayload,
+} from '../../notifications/events.js';
 import type { LineupSourceChange } from '../../mediaServer/channelsDvr/lineup.js';
 
 export type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -288,6 +292,23 @@ export interface DvrLineupChangedEvent extends BaseEvent {
   changes: LineupSourceChange[];
 }
 
+/**
+ * Upcoming Channels DVR recordings that need more tuners than their source has (fork). One
+ * event per check names every source that gained a recording in conflict since the last one.
+ */
+export interface DvrTunerConflictEvent extends BaseEvent {
+  type: 'dvr.tuner_conflict';
+  server: EvaluationServer;
+  conflicts: DvrSourceConflict[];
+}
+
+/** A Dispatcharr M3U account has every provider connection in use (fork). */
+export interface DispatcharrProviderFullEvent extends BaseEvent {
+  type: 'dispatcharr.provider_full';
+  server: EvaluationServer;
+  provider: DispatcharrProviderSubject;
+}
+
 export interface TracearrUpdateEvent extends BaseEvent {
   type: 'tracearr.update_available';
   current: string;
@@ -331,6 +352,8 @@ export type RuleEvent =
   | DvrDiskLowEvent
   | DvrDiskOkEvent
   | DvrLineupChangedEvent
+  | DvrTunerConflictEvent
+  | DispatcharrProviderFullEvent
   | TracearrUpdateEvent
   | NewsletterSentEvent
   | NewsletterFailedEvent;

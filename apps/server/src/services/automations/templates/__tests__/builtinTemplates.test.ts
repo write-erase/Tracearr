@@ -69,6 +69,8 @@ const TABLE: Array<[string, string, string]> = [
   ['channels-dvr-recording-activity', 'server_health', 'notification'],
   ['channels-dvr-disk-space', 'server_health', 'notification'],
   ['channels-dvr-lineup-changed', 'server_health', 'notification'],
+  ['channels-dvr-tuner-conflict', 'server_health', 'notification'],
+  ['dispatcharr-provider-full', 'server_health', 'notification'],
   ['concurrent-streams', 'policies', 'policy'],
   ['impossible-travel', 'policies', 'policy'],
   ['simultaneous-locations', 'policies', 'policy'],
@@ -81,7 +83,7 @@ const TABLE: Array<[string, string, string]> = [
 ];
 
 describe('builtin template envelopes', () => {
-  it("bundles the twenty-nine templates (the design's plus the fork's six Channels DVR alerts), in order", () => {
+  it("bundles the thirty-one templates (the design's plus the fork's seven Channels DVR alerts and one Dispatcharr alert), in order", () => {
     expect(BUILTIN_ENVELOPES.map((envelope) => envelope.slug)).toEqual(TABLE.map(([slug]) => slug));
   });
 
