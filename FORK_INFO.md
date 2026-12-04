@@ -1,5 +1,18 @@
 # Tracearr Fork Information
 
+## December 4, 2026 — Dispatcharr card: shared connections on the account pill
+
+The Dispatcharr card's connections pill adds the shared channels while there are any, the way the
+Channels DVR tuner pill does: "Primary: 3 of 5 connections · 2 shared". Dispatcharr serves every
+viewer of a live channel from the one provider connection it already has open, so a shared channel
+is a live Streaming Now row with more than one viewer chip (Channels DVR, Anonymous and the
+Dispatcharr DVR included) from that M3U account. VOD rows are one per viewer and catch-up one per
+stream, so neither counts. The hover text adds that everyone on the same channel shares one
+connection. With the connections unknown, no shared count shows. Rows are matched to their
+account by name (`providerName`), the same name the pill shows.
+
+Covered by component tests; not yet seen on a running server.
+
 ## December 4, 2026 — Tuner conflict and M3U account full alerts
 
 Two new automation triggers, with a built-in template each, off until someone makes an

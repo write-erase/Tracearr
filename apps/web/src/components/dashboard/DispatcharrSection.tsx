@@ -63,12 +63,24 @@ interface DispatcharrSectionProps {
   showServer?: boolean;
 }
 
-/** "Primary: 1 of 5 connections", amber once every one is taken, like the Channels DVR tuner pill. */
-function ConnectionsPill({ provider, name }: { provider: DispatcharrProviderUsage; name: string }) {
+/**
+ * "Primary: 1 of 5 connections", amber once every one is taken, like the Channels DVR tuner pill.
+ * "· 1 shared" while a live channel's one connection serves more than one viewer (fork).
+ */
+function ConnectionsPill({
+  provider,
+  name,
+  shared = 0,
+}: {
+  provider: DispatcharrProviderUsage;
+  name: string;
+  /** Live channels from this account streaming to more than one viewer */
+  shared?: number;
+}) {
   const { t } = useTranslation('pages');
   const { inUse, maxStreams } = provider;
   const full = inUse !== null && maxStreams !== null && inUse >= maxStreams;
-  const label =
+  const count =
     inUse === null
       ? t('dashboard.dispatcharr.connectionsUnknown', {
           defaultValue: '{{name}}: connections unknown',
@@ -86,13 +98,25 @@ function ConnectionsPill({ provider, name }: { provider: DispatcharrProviderUsag
             inUse,
             max: maxStreams,
           });
+  // "· 1 shared" says why three viewers can hold one connection, as on the tuner pill (fork)
+  const label =
+    shared > 0 && inUse !== null
+      ? `${count} · ${t('dashboard.dispatcharr.connectionsShared', { defaultValue: '{{count}} shared', count: shared })}`
+      : count;
   return (
     <span
       className={cn(PILL, 'tabular-nums', full ? AMBER : MUTED)}
-      title={t('dashboard.dispatcharr.connectionsHint', {
-        defaultValue:
-          'Counted from the live channels, VOD and catch-up streams Dispatcharr reports: one per channel, however many are watching it',
-      })}
+      title={
+        shared > 0 && inUse !== null
+          ? t('dashboard.dispatcharr.connectionsSharedHint', {
+              defaultValue:
+                'Counted from the live channels, VOD and catch-up streams Dispatcharr reports: one per channel, however many are watching it. Everyone on the same channel shares one connection',
+            })
+          : t('dashboard.dispatcharr.connectionsHint', {
+              defaultValue:
+                'Counted from the live channels, VOD and catch-up streams Dispatcharr reports: one per channel, however many are watching it',
+            })
+      }
       data-testid="dispatcharr-connections"
     >
       {label}
@@ -499,6 +523,14 @@ export function DispatcharrSection({
                 key={`${server.serverId}:${provider.id}`}
                 provider={provider}
                 name={named(server, provider.name)}
+                shared={
+                  server.streams.filter(
+                    (stream) =>
+                      stream.kind === 'live' &&
+                      stream.providerName === provider.name &&
+                      stream.viewers.length > 1
+                  ).length
+                }
               />
             ))}
             {versions.map((version) => (
