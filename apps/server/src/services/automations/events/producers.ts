@@ -38,7 +38,11 @@ import type {
 import type { MediaQuality, MediaSubject } from '../types.js';
 import type { ViolationInsertResult } from '../../../jobs/poller/violations.js';
 import type { TrustMove } from '../../userService.js';
-import type { NewsletterSendPayload } from '../../notifications/events.js';
+import type {
+  DispatcharrProviderSubject,
+  DvrSourceConflict,
+  NewsletterSendPayload,
+} from '../../notifications/events.js';
 import type { LineupSourceChange } from '../../mediaServer/channelsDvr/lineup.js';
 
 /** The active automations when one of them listens for the trigger, else null: no listener, no context read. */
@@ -64,6 +68,12 @@ async function serverListeningRules(
       (!rule.serverId || rule.serverId === serverId)
   );
   return scoped.length > 0 ? scoped : null;
+}
+
+/** Whether any active automation on this server listens for the trigger (fork), so a monitor can
+ *  skip the requests behind it when nothing does. */
+export async function serverListens(trigger: TriggerType, serverId: string): Promise<boolean> {
+  return (await serverListeningRules(trigger, serverId)) !== null;
 }
 
 /** Which media triggers anything on this server listens for, before the sync pays for a diff. */
@@ -506,5 +516,34 @@ export async function dispatchDvrLineup(
     if (!rules) return;
     const { inputs } = await serverContextFor(server, rules);
     await dispatch({ type, at: new Date(), server, changes }, inputs);
+  });
+}
+
+/** Upcoming Channels DVR recordings need more tuners than a source has (fork). */
+export async function dispatchDvrTunerConflict(
+  server: EvaluationServer,
+  conflicts: DvrSourceConflict[]
+): Promise<void> {
+  if (conflicts.length === 0) return;
+  const type = 'dvr.tuner_conflict';
+  await guarded(type, async () => {
+    const rules = await serverListeningRules(type, server.id);
+    if (!rules) return;
+    const { inputs } = await serverContextFor(server, rules);
+    await dispatch({ type, at: new Date(), server, conflicts }, inputs);
+  });
+}
+
+/** A Dispatcharr M3U account has every provider connection in use (fork). */
+export async function dispatchDispatcharrProviderFull(
+  server: EvaluationServer,
+  provider: DispatcharrProviderSubject
+): Promise<void> {
+  const type = 'dispatcharr.provider_full';
+  await guarded(type, async () => {
+    const rules = await serverListeningRules(type, server.id);
+    if (!rules) return;
+    const { inputs } = await serverContextFor(server, rules);
+    await dispatch({ type, at: new Date(), server, provider }, inputs);
   });
 }

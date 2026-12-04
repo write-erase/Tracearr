@@ -28,6 +28,7 @@ For the full feature tour, see [upstream's README](https://github.com/connorgall
 - Live TV card is aligned to Dispatcharr needs, showing speed threshold, watchtime,
 - Stream details for Live TV shows bitrate, codecs and video resolution,
 - Support for Catch-Up (Timeshift) sessions, with small badge and custom card.
+- An alert when an M3U account has every provider connection in use.
 - A Dispatcharr card on the dashboard: connections in use per M3U account, an "Update available" pill, and what's streaming now with who's watching each channel (Anonymous viewers included, even when Anonymous streams are ignored for Now Playing). With a Channels DVR server selected too, the two cards share the row.
 
 > [!NOTE]
@@ -44,7 +45,7 @@ For the full feature tour, see [upstream's README](https://github.com/connorgall
 - Stop a stream on a device on your local network from the dashboard,
 - A Channels DVR card on the dashboard: recordings in progress with exact times and a Stop button, recordings coming up in the next 24 hours, tuners in use and free disk space,
 - Skip one episode of a series pass from Coming Up (and unskip it), or cancel a one-time recording,
-- Alerts for a failed recording, a recording that resumes, a recording that loses its stream for a moment, and the DVR disk running low (at a percentage you choose, which also sets when the disk pill turns amber),
+- Alerts for a failed recording, a recording that resumes, a recording that loses its stream for a moment, upcoming recordings that need more tuners than their source has, and the DVR disk running low (at a percentage you choose, which also sets when the disk pill turns amber),
 - Update checks for Channels DVR, following stable releases or pre-releases, with an "Update available" pill on the dashboard,
 - Viewers show the device maker's logo (Apple, Amazon, Google, Android); the Channels Mac app shows as a Mac.
 

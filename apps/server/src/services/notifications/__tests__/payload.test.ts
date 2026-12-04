@@ -773,6 +773,22 @@ describe('variables per trigger', () => {
             moved: [{ name: 'FOX', from: '2', to: '22' }],
           },
         ],
+        conflicts: [
+          {
+            source: 'HDHomeRun',
+            tuners: 2,
+            overlapping: 3,
+            recordings: [
+              {
+                jobId: 'job-1',
+                title: 'Jeopardy!',
+                channel: '7.1',
+                startsAt: '2026-12-05T00:00:00.000Z',
+              },
+            ],
+          },
+        ],
+        provider: { id: 3, name: 'Primary', inUse: 2, limit: 2 },
       },
     },
   };
@@ -806,6 +822,8 @@ describe('variables per trigger', () => {
     'dvr.disk_low': ['dvr_alert'],
     'dvr.disk_ok': ['dvr_alert'],
     'dvr.lineup_changed': ['dvr_alert'],
+    'dvr.tuner_conflict': ['dvr_alert'],
+    'dispatcharr.provider_full': ['dvr_alert'],
   };
 
   for (const [trigger, names] of Object.entries(eventsFor) as [TriggerType, string[]][]) {

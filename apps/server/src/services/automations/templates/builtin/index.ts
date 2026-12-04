@@ -20,6 +20,8 @@ import channelsDvrRecordingMissed from './channels-dvr-recording-missed.json' wi
 import channelsDvrRecordingActivity from './channels-dvr-recording-activity.json' with { type: 'json' };
 import channelsDvrDiskSpace from './channels-dvr-disk-space.json' with { type: 'json' };
 import channelsDvrLineupChanged from './channels-dvr-lineup-changed.json' with { type: 'json' };
+import channelsDvrTunerConflict from './channels-dvr-tuner-conflict.json' with { type: 'json' };
+import dispatcharrProviderFull from './dispatcharr-provider-full.json' with { type: 'json' };
 import serverUp from './server-up.json' with { type: 'json' };
 import serverUpdate from './server-update.json' with { type: 'json' };
 import simultaneousLocations from './simultaneous-locations.json' with { type: 'json' };
@@ -54,6 +56,8 @@ export const BUILTIN_ENVELOPES: TemplateEnvelope[] = [
   channelsDvrRecordingActivity,
   channelsDvrDiskSpace,
   channelsDvrLineupChanged,
+  channelsDvrTunerConflict,
+  dispatcharrProviderFull,
   concurrentStreams,
   impossibleTravel,
   simultaneousLocations,

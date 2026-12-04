@@ -591,6 +591,26 @@ export class DispatcharrClient implements IMediaServerClient {
   }
 
   /**
+   * Each active M3U account's provider connections in use and its limit (fork), for the
+   * "account full" alert: the same count the dashboard card shows, from the accounts and the
+   * live, VOD and catch-up streams. Throws when the accounts or the live streams can't be read,
+   * since a count without the live streams would read low.
+   */
+  async getProviderUsage(): Promise<DispatcharrProviderUsage[]> {
+    const [accounts, live, vod, catchup] = await Promise.all([
+      fetchJson<unknown>(`${this.baseUrl}/api/m3u/accounts/`, {
+        headers: await this.buildHeaders(),
+        service: 'dispatcharr',
+        timeout: 10000,
+      }),
+      this.getStatusSnapshot(),
+      this.getVodStatsSnapshot().catch(() => undefined),
+      this.getCatchupStatsSnapshot().catch(() => undefined),
+    ]);
+    return parseProviders(accounts, countProfileConnections(live, vod, catchup));
+  }
+
+  /**
    * The dashboard card (fork): active M3U accounts with their refresh state and provider
    * connections in use, active guide sources, and Streaming Now. Throws when the accounts can't
    * be read.

@@ -15,6 +15,9 @@
  *   one-point margin before it counts as OK again.
  * - dvr.lineup_changed: every 30 minutes, channels added, removed, renamed or moved in a
  *   source's lineup (Virtual Channels left out).
+ * - dvr.tuner_conflict (fork): every 5 minutes, upcoming recordings that need more tuners than
+ *   their source has, once per recording until its conflict clears. Only read while an
+ *   automation listens; the recordings already reported are kept in Redis.
  *
  * Recording and disk state live in memory. Recording state is learned silently on the first
  * check after a start, so a restart doesn't repeat old failures; disk thresholds start "OK",
@@ -29,8 +32,11 @@ import {
   dispatchDvrDisk,
   dispatchDvrLineup,
   dispatchDvrRecording,
+  dispatchDvrTunerConflict,
   dvrDiskThresholds,
+  serverListens,
 } from '../services/automations/events/producers.js';
+import type { DvrSourceConflict } from '../services/notifications/events.js';
 import type { EvaluationServer } from '../services/automations/events/types.js';
 import { liveServers } from '../services/liveServers.js';
 import { ChannelsDvrClient } from '../services/mediaServer/channelsDvr/client.js';
@@ -60,6 +66,8 @@ const COMPLETED_SLACK_MS = 60_000;
 const MISSED_GRACE_MS = 2 * 60_000;
 /** Lineups change rarely, and /devices lists every channel, so they're read less often. */
 const LINEUP_INTERVAL_MS = 30 * 60_000;
+/** Conflicts are about recordings ahead, and /devices lists every channel, so every 5 minutes. */
+const CONFLICT_INTERVAL_MS = 5 * 60_000;
 
 type DiskLevel = 'low' | 'ok';
 
@@ -83,6 +91,8 @@ export interface ServerAlertState {
   diskLevels: Map<number, DiskLevel>;
   /** When the lineup was last read; 0 until the first read */
   lineupCheckedAt: number;
+  /** When tuner conflicts were last checked; 0 until the first check */
+  conflictsCheckedAt: number;
 }
 
 const states = new Map<string, ServerAlertState>();
@@ -103,6 +113,7 @@ function stateFor(serverId: string): ServerAlertState {
     missedJobs: new Set(),
     diskLevels: new Map(),
     lineupCheckedAt: 0,
+    conflictsCheckedAt: 0,
   }));
 }
 
@@ -315,6 +326,7 @@ async function checkServer(server: EvaluationServer & { url: string }): Promise<
   }
 
   await checkLineup(client, server, evaluationServer, state);
+  await checkConflicts(client, server, evaluationServer, state);
 
   if (!snapshot.disk) return;
   const thresholds = await dvrDiskThresholds(server.id);
@@ -379,6 +391,73 @@ async function checkLineup(
   }
 }
 
+/**
+ * The conflicts worth an alert (fork): sources with a recording that hasn't started yet and
+ * wasn't in conflict at the last check, each listed with every recording in conflict on it. The
+ * ids returned are all those in conflict now, so a conflict that clears and comes back is new.
+ */
+export function pickNewConflicts(
+  reported: Set<string>,
+  conflicts: DvrSourceConflict[],
+  now: number = Date.now()
+): { fresh: DvrSourceConflict[]; ids: string[] } {
+  const ids = conflicts.flatMap((conflict) => conflict.recordings.map((r) => r.jobId));
+  const fresh = conflicts.filter((conflict) =>
+    conflict.recordings.some(
+      (recording) => !reported.has(recording.jobId) && Date.parse(recording.startsAt) > now
+    )
+  );
+  return { fresh, ids };
+}
+
+/** The job ids already reported, or none when there's no record or it can't be read. */
+async function reportedConflicts(serverId: string): Promise<Set<string>> {
+  const raw = await getRedis().get(REDIS_KEYS.CHANNELS_DVR_CONFLICTS(serverId));
+  if (!raw) return new Set();
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return new Set(
+      Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/** Whether tuner conflicts are due a check: the first check after a start, then every 5 minutes. */
+export function conflictsDue(state: ServerAlertState, now: number = Date.now()): boolean {
+  return now - state.conflictsCheckedAt >= CONFLICT_INTERVAL_MS;
+}
+
+async function checkConflicts(
+  client: ChannelsDvrClient,
+  server: { id: string; name: string },
+  evaluationServer: EvaluationServer,
+  state: ServerAlertState
+): Promise<void> {
+  if (!conflictsDue(state)) return;
+  state.conflictsCheckedAt = Date.now();
+  const key = REDIS_KEYS.CHANNELS_DVR_CONFLICTS(server.id);
+  try {
+    // Nothing listens: skip the requests, and forget what was reported, so an alert turned on
+    // later hears about conflicts that are already there.
+    if (!(await serverListens('dvr.tuner_conflict', server.id))) {
+      await getRedis().del(key);
+      return;
+    }
+    const conflicts = await client.getTunerConflicts();
+    const { fresh, ids } = pickNewConflicts(await reportedConflicts(server.id), conflicts);
+    await getRedis().set(key, JSON.stringify(ids));
+    if (fresh.length === 0) return;
+    const count = fresh.reduce((sum, conflict) => sum + conflict.recordings.length, 0);
+    logger.info(`${server.name}: tuner conflict ahead (${count} recordings)`);
+    await dispatchDvrTunerConflict(evaluationServer, fresh);
+  } catch (error) {
+    // Tried again in 5 minutes; recordings and disk still get checked every minute.
+    logger.debug(`${server.name}: tuner conflict check failed`, { error });
+  }
+}
+
 export async function runChannelsDvrAlertCheck(): Promise<void> {
   try {
     const rows = (await liveServers()).filter((row) => row.type === 'channels_dvr');
@@ -401,7 +480,7 @@ export async function runChannelsDvrAlertCheck(): Promise<void> {
       if (live.has(id)) continue;
       states.delete(id);
       await getRedis()
-        .del(REDIS_KEYS.CHANNELS_DVR_LINEUP(id))
+        .del(REDIS_KEYS.CHANNELS_DVR_LINEUP(id), REDIS_KEYS.CHANNELS_DVR_CONFLICTS(id))
         .catch(() => undefined);
     }
   } catch (error) {

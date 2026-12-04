@@ -1,5 +1,37 @@
 # Tracearr Fork Information
 
+## December 4, 2026 — Tuner conflict and M3U account full alerts
+
+Two new automation triggers, with a built-in template each, off until someone makes an
+automation from it. Both send the `dvr_alert` notification type, with kinds `tuner_conflict` and
+`provider_full`, so every destination already renders them.
+
+**`dvr.tuner_conflict`** (Channels DVR). The same check as Coming Up's amber "Tuner conflict" tag
+(`findTunerConflicts`), now also as an alert. `jobs/channelsDvrAlerts.ts` checks every 5 minutes,
+only while an automation listens (`serverListens`), using `GET /api/v1/jobs` and the 5-minute
+cached `GET /devices`. A source is reported when a recording that hasn't started yet joins a
+conflict on it, listing every recording in conflict there, soonest first: "HDHomeRun on Den DVR
+has 2 tuners, and 3 recordings overlap: News 9 at 6 (ch 2, Fri, Dec 4, 6:00 PM CST), …". Times
+use the server's `TZ` and name the zone. The ids reported are kept in Redis
+(`CHANNELS_DVR_CONFLICTS`), so a restart doesn't repeat them; a conflict that clears and comes back
+is reported again. With no automation listening the record is dropped, so an alert turned on later
+reports conflicts already there. Live viewers also take tuners but can't be known ahead, so only
+recordings count. Variables: `conflict.summary|sources|recordings`. Template
+`channels-dvr-tuner-conflict`.
+
+**`dispatcharr.provider_full`** (Dispatcharr). A new monitor, `jobs/dispatcharrAlerts.ts`, checks
+every minute on the leader while an automation listens. `getProviderUsage()` counts connections
+the way the dashboard card does (accounts, live, VOD and catch-up streams); without the live
+streams it throws rather than read low. An account is full when its connections in use reach its
+limit; accounts with no limit are left out. It's reported again only after it has had a free
+connection and 30 minutes have passed, so a stream stopping and starting at the limit doesn't send
+alert after alert. State is in memory: a restart while an account is full reports it once more.
+Variables: `provider.name|inUse|limit`. Template `dispatcharr-provider-full`.
+
+Both triggers are marked as introduced in 3.3.0. Unit tests cover the conflict grouping, which
+conflicts are new, the full/free/repeat rules, the client count matching the card's, and the
+wording. Not yet run on a running server.
+
 ## December 3, 2026 — E2E seed waits for library_stats_daily to exist
 
 Shard 3 of the E2E run failed on "relation library_stats_daily does not exist". The server

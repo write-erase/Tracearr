@@ -67,6 +67,13 @@ export const VARIABLE_SAMPLES: Readonly<Record<TemplateVariable, string>> = {
   'lineup.removed': '210 CNN',
   'lineup.renamed': '4 NBC → WDIV',
   'lineup.moved': 'FOX 2 → 22',
+  'conflict.summary':
+    'HDHomeRun on Den DVR has 2 tuners, and 3 recordings overlap: News 9 at 6 (ch 2, Fri 6:00 PM CST), Jeopardy! (ch 4, Fri 6:30 PM CST), Wheel of Fortune (ch 7, Fri 6:30 PM CST)',
+  'conflict.sources': 'HDHomeRun',
+  'conflict.recordings': 'News 9 at 6, Jeopardy!, Wheel of Fortune',
+  'provider.name': 'Primary',
+  'provider.inUse': '2',
+  'provider.limit': '2',
   'newsletter.name': 'Weekly digest',
   'newsletter.outcome': 'sent',
   'newsletter.recipientCount': '12',

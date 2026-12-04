@@ -38,6 +38,7 @@ import {
   parseDvrJobStatuses,
   parseJobs,
   findTunerConflicts,
+  groupTunerConflicts,
   parseTunerSources,
   parseTunerTotal,
   upcomingJobs,
@@ -51,6 +52,7 @@ import { parseLineups, type LineupSource } from './lineup.js';
 import { groupLiveStreams } from './streams.js';
 import { recentRecordings, type RecentRecording, type RecentRecordingIssue } from './recent.js';
 import { runChannelsDvrCheck } from './check.js';
+import type { DvrSourceConflict } from '../../notifications/events.js';
 import { isDockerGatewayAddress, type ChannelsDvrCheck } from '@tracearr/shared';
 
 /** The job list changes rarely; the dashboard asks every 10 s. Shared across client instances. */
@@ -823,6 +825,16 @@ export class ChannelsDvrClient implements IMediaServerClient {
     };
     tunersCache.set(this.baseUrl, { ...tuners, expiresAt: Date.now() + TUNERS_CACHE_TTL_MS });
     return tuners;
+  }
+
+  /**
+   * Upcoming and running recordings that need more tuners than their source has, per source
+   * (fork), for the tuner conflict alert. The same check as Coming Up's conflict tag.
+   */
+  async getTunerConflicts(): Promise<DvrSourceConflict[]> {
+    const [jobs, tuners] = await Promise.all([this.getJobs(), this.getTuners()]);
+    const nowSec = Date.now() / 1000;
+    return groupTunerConflicts(jobs, findTunerConflicts(jobs, tuners.sources, nowSec), nowSec);
   }
 
   /**

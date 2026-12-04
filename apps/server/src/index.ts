@@ -142,6 +142,10 @@ import {
   startChannelsDvrAlertMonitor,
   stopChannelsDvrAlertMonitor,
 } from './jobs/channelsDvrAlerts.js';
+import {
+  startDispatcharrAlertMonitor,
+  stopDispatcharrAlertMonitor,
+} from './jobs/dispatcharrAlerts.js';
 import { startLeaderLease, stopLeaderLease } from './services/leaderLease.js';
 import {
   initializeWebSocket,
@@ -704,6 +708,7 @@ async function buildApp() {
     stopPluginUpdateChecker();
     stopServerUpdateChecker();
     stopChannelsDvrAlertMonitor();
+    stopDispatcharrAlertMonitor();
     await sseManager.stop();
     await stopLeaderLease();
     await tailscaleService.shutdown();
@@ -1533,6 +1538,7 @@ async function initializePostListen(app: FastifyInstance) {
       startPluginUpdateChecker();
       startServerUpdateChecker();
       startChannelsDvrAlertMonitor();
+      startDispatcharrAlertMonitor();
       await sseManager.start(); // Start SSE connections
       app.log.info('Real-time SSE connections started');
     } catch (err) {
@@ -1563,6 +1569,7 @@ async function initializePostListen(app: FastifyInstance) {
     stopPluginUpdateChecker();
     stopServerUpdateChecker();
     stopChannelsDvrAlertMonitor();
+    stopDispatcharrAlertMonitor();
     await sseManager.stop();
   };
 

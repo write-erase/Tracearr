@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "slug": "dispatcharr-provider-full",
+  "name": "Dispatcharr M3U account full",
+  "description": "Tell a destination when a Dispatcharr M3U account has every provider connection in use, so the next channel can't start.",
+  "group": "server_health",
+  "kind": "notification",
+  "minServerVersion": "3.3.0",
+  "inputs": [
+    {
+      "key": "server",
+      "kind": "server",
+      "label": "Dispatcharr server",
+      "required": false
+    },
+    {
+      "key": "to",
+      "kind": "destinations",
+      "label": "Send to",
+      "required": true
+    }
+  ],
+  "definition": {
+    "kind": "notification",
+    "triggers": [
+      {
+        "id": "5c1d7a0e-2b4f-4c8e-9d3a-000000002411",
+        "type": "dispatcharr.provider_full",
+        "enabled": true
+      }
+    ],
+    "conditions": {
+      "groups": []
+    },
+    "actions": {
+      "actions": [
+        {
+          "id": "5c1d7a0e-2b4f-4c8e-9d3a-000000002499",
+          "type": "send",
+          "enabled": true,
+          "to": {
+            "$input": "to"
+          }
+        }
+      ]
+    },
+    "scope": {
+      "serverId": {
+        "$input": "server"
+      }
+    }
+  },
+  "fingerprint": "217a48324ab1cb57be393ce5554550d508bbd1bc87ad6ac1bc0b9daee55f65dd"
+}

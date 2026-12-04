@@ -1120,6 +1120,16 @@
         "removed": "Channels removed",
         "renamed": "Channels renamed",
         "moved": "Channels moved"
+      },
+      "conflict": {
+        "summary": "Conflicts, per source",
+        "sources": "Sources",
+        "recordings": "Recordings in conflict"
+      },
+      "provider": {
+        "name": "M3U account",
+        "inUse": "Connections in use",
+        "limit": "Connection limit"
       }
     },
     "actions": {
@@ -1540,7 +1550,9 @@
         "dvrRecordingCompleted": "a Channels DVR recording finishes",
         "dvrDiskLow": "free space on the DVR disk drops below {{percent}}%",
         "dvrDiskOk": "free space on the DVR disk is back above {{percent}}%",
-        "dvrLineupChanged": "a Channels DVR channel lineup changes"
+        "dvrLineupChanged": "a Channels DVR channel lineup changes",
+        "dvrTunerConflict": "upcoming Channels DVR recordings need more tuners than a source has",
+        "dispatcharrProviderFull": "a Dispatcharr M3U account has every connection in use"
       },
       "operators": {
         "eq": "is",
@@ -2270,6 +2282,16 @@
         "name": "Channels DVR channel lineup changed",
         "description": "Tell a destination when channels are added, removed, renamed or moved in a Channels DVR source's lineup.",
         "keywords": "channels dvr lineup channel added removed renamed moved guide m3u notify"
+      },
+      "channels-dvr-tuner-conflict": {
+        "name": "Channels DVR tuner conflict ahead",
+        "description": "Tell a destination when upcoming Channels DVR recordings overlap on more tuners than their source has, so one of them would miss.",
+        "keywords": "channels dvr tuner conflict overlap recordings scheduled notify discord"
+      },
+      "dispatcharr-provider-full": {
+        "name": "Dispatcharr M3U account full",
+        "description": "Tell a destination when a Dispatcharr M3U account has every provider connection in use, so the next channel can't start.",
+        "keywords": "dispatcharr m3u account provider connections full max streams limit notify discord"
       }
     },
     "title": "Automations",
@@ -2419,6 +2441,14 @@
         "dvrLineupChanged": {
           "description": "Channels were added, removed, renamed or moved in a Channels DVR source's lineup. Checked every 30 minutes; Virtual Channels are left out.",
           "synonyms": "channels dvr lineup channel added removed renamed moved guide source m3u"
+        },
+        "dvrTunerConflict": {
+          "description": "Upcoming Channels DVR recordings overlap on more tuners than their source has. Checked every 5 minutes; each recording is reported once until its conflict clears. Live viewers also take tuners but can't be known ahead, so only recordings count.",
+          "synonyms": "channels dvr tuner conflict overlap recordings scheduled source"
+        },
+        "dispatcharrProviderFull": {
+          "description": "A Dispatcharr M3U account has every provider connection in use, counted the way the Dispatcharr card counts them. Checked every minute; reported again only after it has had a free connection and 30 minutes have passed. Accounts with no limit are left out.",
+          "synonyms": "dispatcharr m3u account provider connections full max streams limit"
         }
       },
       "actions": {

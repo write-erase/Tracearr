@@ -126,6 +126,8 @@ export const TRIGGER_KEYS = {
   'dvr.disk_low': 'dvrDiskLow',
   'dvr.disk_ok': 'dvrDiskOk',
   'dvr.lineup_changed': 'dvrLineupChanged',
+  'dvr.tuner_conflict': 'dvrTunerConflict',
+  'dispatcharr.provider_full': 'dispatcharrProviderFull',
 } as const satisfies Record<TriggerType, string>;
 
 /** Fields whose truth reads as a state, not as a comparison against `true`. */
