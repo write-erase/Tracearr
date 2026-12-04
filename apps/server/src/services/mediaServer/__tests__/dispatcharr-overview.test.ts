@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DispatcharrClient } from '../dispatcharr/client.js';
 import {
+  agentAppName,
   buildStreams,
   countProfileConnections,
   dispatcharrLogoPath,
@@ -479,7 +480,7 @@ describe('buildStreams', () => {
       undefined,
       { ...context(), userById: new Map([['9', user('9', 'Anonymous')]]) }
     );
-    expect(row?.viewers).toEqual(['Channels DVR', 'Anonymous']);
+    expect(row?.viewers).toEqual(['Channels DVR', 'VLC']);
 
     const [named] = buildStreams(
       [{ channel_id: 'uuid-a', clients: [{ user_id: '9', user_agent: 'Channels DVR' }] }],
@@ -498,6 +499,39 @@ describe('buildStreams', () => {
       context()
     );
     expect(row?.viewers).toEqual(['Dispatcharr DVR']);
+  });
+
+  it('names any other Anonymous client from the app its user agent names (fork)', () => {
+    const [row] = buildStreams(
+      [
+        {
+          channel_id: 'uuid-a',
+          clients: [
+            // AerioTV's whole user agent, as Dispatcharr reports it
+            { user_id: '0', user_agent: 'AerioTV' },
+            { user_id: '0', user_agent: 'TiviMate/5.1.6 (Android 12)' },
+            { user_id: '0', user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
+            { user_id: '0', user_agent: 'Lavf/61.7.100' },
+            { user_id: '0', user_agent: '' },
+          ],
+        },
+      ],
+      undefined,
+      undefined,
+      context()
+    );
+    // Anonymous only for the client whose user agent says nothing
+    expect(row?.viewers).toEqual(['AerioTV', 'TiviMate', 'Web browser', 'FFmpeg', 'Anonymous']);
+  });
+
+  it('reads the app from a user agent, or nothing when it names none (fork)', () => {
+    expect(agentAppName('AerioTV')).toBe('AerioTV');
+    expect(agentAppName('AerioTV/1.2.0 CFNetwork/1568 Darwin/24.0.0')).toBe('AerioTV');
+    expect(agentAppName('okhttp/4.12.0')).toBe('okhttp');
+    expect(agentAppName('  ')).toBeNull();
+    expect(agentAppName('Unknown')).toBeNull();
+    expect(agentAppName('-')).toBeNull();
+    expect(agentAppName('1.0')).toBeNull();
   });
 
   it('keeps a real user named whatever their user agent', () => {

@@ -1,5 +1,18 @@
 # Tracearr Fork Information
 
+## December 4, 2026 — Dispatcharr card: Anonymous viewers named from their user agent
+
+A Streaming Now viewer chip shows "Anonymous" only as the last resort. A client with no
+Dispatcharr user is named from its user agent: "Channels DVR" or "Dispatcharr DVR" as before,
+else the app the agent names, its first word: "AerioTV" (its whole user agent), "VLC" from
+"VLC/3.0.20 LibVLC/3.0.20", "TiviMate" from "TiviMate/5.1.6 (Android 12)". A browser's agent ("Mozilla/5.0 …") shows as "Web browser" and FFmpeg's
+(`Lavf/…`) as "FFmpeg". Only a client with no user agent, or one naming nothing ("Unknown"),
+shows as Anonymous. Real users keep their names, and a user Dispatcharr no longer lists still
+shows by IP address. Now Playing and history are unchanged.
+
+Covered by unit tests. AerioTV's user agent is the one it sends (just "AerioTV"); the others
+are their apps' usual formats, not read from a running server.
+
 ## December 4, 2026 — Dispatcharr card: shared connections on the account pill
 
 The Dispatcharr card's connections pill adds the shared channels while there are any, the way the
@@ -11,7 +24,7 @@ stream, so neither counts. The hover text adds that everyone on the same channel
 connection. With the connections unknown, no shared count shows. Rows are matched to their
 account by name (`providerName`), the same name the pill shows.
 
-Covered by component tests; not yet seen on a running server.
+Covered by component tests, and seen working on a running server on December 4.
 
 ## December 4, 2026 — Tuner conflict and M3U account full alerts
 
