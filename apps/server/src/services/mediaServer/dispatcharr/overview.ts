@@ -261,12 +261,29 @@ const KNOWN_AGENTS: { pattern: RegExp; name: string }[] = [
   { pattern: /channels[-_ ]?dvr/i, name: 'Channels DVR' },
 ];
 
+/** User agents whose first word says nothing about the app: a web browser, and FFmpeg's library. */
+const GENERIC_AGENTS: { pattern: RegExp; name: string }[] = [
+  { pattern: /^mozilla$/i, name: 'Web browser' },
+  { pattern: /^(lavf|libavformat)$/i, name: 'FFmpeg' },
+];
+
 /**
- * Who a client is: its Dispatcharr user's name, Anonymous for a client with no user, or its IP
- * address for a user Dispatcharr no longer lists. An Anonymous client whose user agent names
- * Channels DVR or Dispatcharr's DVR shows as "Channels DVR" or "Dispatcharr DVR". Anonymous viewers always show here, whatever the server's
- * "ignore Anonymous streams" setting: they share the provider connection all the same. That
- * setting only keeps them out of Now Playing and history.
+ * The app a user agent names (fork): its first word, "AerioTV" from "AerioTV/1.2 (iPhone; iOS
+ * 18.1)" or "VLC" from "VLC/3.0.20 LibVLC/3.0.20", or null when there isn't one.
+ */
+export function agentAppName(agent: string): string | null {
+  const word = /^([A-Za-z][\w.+-]*?)(?:[/\s;(]|$)/.exec(agent.trim())?.[1];
+  if (!word || word.toLowerCase() === 'unknown') return null;
+  return GENERIC_AGENTS.find((generic) => generic.pattern.test(word))?.name ?? word;
+}
+
+/**
+ * Who a client is: its Dispatcharr user's name, or its IP address for a user Dispatcharr no
+ * longer lists. A client with no user (Anonymous) is named from its user agent: "Channels DVR"
+ * or "Dispatcharr DVR" when it's one of those, else the app the agent names ("AerioTV"), and
+ * Anonymous only when the agent says nothing. Anonymous viewers always show here, whatever the
+ * server's "ignore Anonymous streams" setting: they share the provider connection all the same.
+ * That setting only keeps them out of Now Playing and history.
  */
 function viewerName(
   client: { userId: unknown; ip: unknown; userAgent: unknown; name?: unknown },
@@ -286,6 +303,8 @@ function viewerName(
   if (isAnonymousDispatcharrUserName(name) && agent) {
     const known = KNOWN_AGENTS.find((candidate) => candidate.pattern.test(agent));
     if (known) return known.name;
+    // Last resort before Anonymous: the app the user agent names (fork)
+    return agentAppName(agent) ?? name;
   }
   return name;
 }
