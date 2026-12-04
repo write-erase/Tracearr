@@ -259,6 +259,8 @@
       "connectionsUnlimited": "{{name}}: {{inUse}} connections, no limit",
       "connectionsUnknown": "{{name}}: connections unknown",
       "connectionsHint": "Counted from the live channels, VOD and catch-up streams Dispatcharr reports: one per channel, however many are watching it",
+      "connectionsShared": "{{count}} shared",
+      "connectionsSharedHint": "Counted from the live channels, VOD and catch-up streams Dispatcharr reports: one per channel, however many are watching it. Everyone on the same channel shares one connection",
       "streamingNow": "Streaming Now",
       "nothingStreaming": "Nothing streaming.",
       "kindVod": "VOD",

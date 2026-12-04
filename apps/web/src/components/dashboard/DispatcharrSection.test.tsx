@@ -196,6 +196,79 @@ describe('DispatcharrSection', () => {
     expect(vod).toHaveTextContent('Secondary');
   });
 
+  it('counts the live channels sharing one connection on the pill, as the tuner pill does (fork)', () => {
+    const live = (key: string, providerName: string, viewers: string[]) => ({
+      key: `live:${key}`,
+      kind: 'live' as const,
+      title: key,
+      logoPath: null,
+      providerName,
+      startedAt: null,
+      viewers,
+    });
+    render(
+      <DispatcharrSection
+        overview={[
+          server({
+            providers: [
+              provider({ id: 1, name: 'Primary', inUse: 3, maxStreams: 5 }),
+              provider({ id: 2, name: 'Secondary', inUse: 2, maxStreams: 2 }),
+            ],
+            streams: [
+              live('espn', 'Primary', ['Joe', 'Mom', 'Channels DVR']),
+              live('cnn', 'Primary', ['Joe', 'Anonymous']),
+              live('nbc', 'Primary', ['Mom']),
+              live('fox', 'Secondary', ['Joe']),
+              // One viewer per VOD row, so VOD never shares a connection
+              {
+                key: 'vod:1',
+                kind: 'vod',
+                title: 'A Movie',
+                logoPath: null,
+                providerName: 'Secondary',
+                startedAt: null,
+                viewers: ['Joe'],
+              },
+            ],
+          }),
+        ]}
+      />
+    );
+    const [primary, secondary] = screen.getAllByTestId('dispatcharr-connections');
+    expect(primary).toHaveTextContent(
+      'dashboard.dispatcharr.connections:{"name":"Primary","inUse":3,"max":5} · dashboard.dispatcharr.connectionsShared:{"count":2}'
+    );
+    expect(primary?.getAttribute('title')).toBe('dashboard.dispatcharr.connectionsSharedHint');
+    expect(secondary).not.toHaveTextContent('connectionsShared');
+    expect(secondary?.getAttribute('title')).toBe('dashboard.dispatcharr.connectionsHint');
+  });
+
+  it('leaves the shared count off when the connections are unknown (fork)', () => {
+    render(
+      <DispatcharrSection
+        overview={[
+          server({
+            providers: [provider({ name: 'Primary', inUse: null })],
+            streams: [
+              {
+                key: 'live:espn',
+                kind: 'live',
+                title: 'ESPN',
+                logoPath: null,
+                providerName: 'Primary',
+                startedAt: null,
+                viewers: ['Joe', 'Mom'],
+              },
+            ],
+          }),
+        ]}
+      />
+    );
+    expect(screen.getByTestId('dispatcharr-connections')).not.toHaveTextContent(
+      'connectionsShared'
+    );
+  });
+
   it('prefixes each pill with its server when several are selected', () => {
     render(
       <DispatcharrSection
