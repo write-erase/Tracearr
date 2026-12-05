@@ -1,19 +1,17 @@
 # Tracearr Fork Information
 
-## December 5, 2026 — Upstream main: null byte fix for 3.3.1 (33379680)
+## December 5, 2026 — Connor's latest main merged: music library null byte fix
 
-Merges Connor's `main` from `68e71568` (v3.3.0, merged in #81) through `33379680`: his
-"scrub null bytes before media resolution and version inserts" fix and six Renovate lockfile
-refreshes. A music library sync no longer fails when an artist or album tag holds a null byte;
-`scrubStringFields` now takes any object and cleans the input to `resolveMediaForItem` and
-`resolveMediaBatch`, and `librarySync.ts` scrubs before its version inserts. His
-`release-notes/3.3.1.json` comes with it, though he hasn't tagged v3.3.1 yet. The lockfile refresh
-moves dependencies to newer patch versions (`pnpm-lock.yaml` only). No conflicts: the fork's own
-changes in `mediaResolutionService.ts` and `librarySync.ts` sit in other parts of those files.
+This brings in Connor's latest `main` (up to `33379680`). His one code change fixes music library
+syncing: a sync used to fail when an artist or album name contained a hidden "null" character,
+and that character is now stripped before the item is saved. The rest is six automatic updates to
+the lockfile, which move some dependencies to newer patch versions. He has written release notes
+for 3.3.1 but hasn't published that release yet.
 
-The lockfile takes oxlint from 1.95 to 1.96, whose new `unicorn(no-await-in-promise-methods)`
-rule flagged the fork's `DispatcharrClient.getProviderUsage`: it awaited the auth headers inside
-`Promise.all`'s arguments. The headers are now read first, so lint stays at 281 warnings.
+The merge had no conflicts. The dependency update included a newer version of the linter, which
+added a check that flagged one spot in our Dispatcharr code. That code was waiting on the login
+headers in the middle of starting several requests at once; it now gets the headers first, then
+starts the requests. It behaves the same, and lint is back to its usual 281 warnings.
 
 ## December 4, 2026 — Dispatcharr card: Anonymous viewers named from their user agent
 
