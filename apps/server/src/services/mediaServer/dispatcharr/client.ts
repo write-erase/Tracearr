@@ -597,9 +597,10 @@ export class DispatcharrClient implements IMediaServerClient {
    * since a count without the live streams would read low.
    */
   async getProviderUsage(): Promise<DispatcharrProviderUsage[]> {
+    const headers = await this.buildHeaders();
     const [accounts, live, vod, catchup] = await Promise.all([
       fetchJson<unknown>(`${this.baseUrl}/api/m3u/accounts/`, {
-        headers: await this.buildHeaders(),
+        headers,
         service: 'dispatcharr',
         timeout: 10000,
       }),
