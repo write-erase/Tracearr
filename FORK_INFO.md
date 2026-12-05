@@ -1,5 +1,18 @@
 # Tracearr Fork Information
 
+## December 5, 2026 — Connor's latest main merged: music library null byte fix
+
+This brings in Connor's latest `main` (up to `33379680`). His one code change fixes music library
+syncing: a sync used to fail when an artist or album name contained a hidden "null" character,
+and that character is now stripped before the item is saved. The rest is six automatic updates to
+the lockfile, which move some dependencies to newer patch versions. He has written release notes
+for 3.3.1 but hasn't published that release yet.
+
+The merge had no conflicts. The dependency update included a newer version of the linter, which
+added a check that flagged one spot in our Dispatcharr code. That code was waiting on the login
+headers in the middle of starting several requests at once; it now gets the headers first, then
+starts the requests. It behaves the same, and lint is back to its usual 281 warnings.
+
 ## December 4, 2026 — Dispatcharr card: Anonymous viewers named from their user agent
 
 A Streaming Now viewer chip shows "Anonymous" only as the last resort. A client with no
