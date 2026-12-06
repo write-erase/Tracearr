@@ -1,18 +1,25 @@
 # Tracearr Fork Information
 
-## December 6, 2026 — Channels DVR: HDHomeRun signal stats kept out of client names
+## December 6, 2026 — Channels DVR: HDHomeRun signal stats no longer create new users
 
-Watching live TV from an HDHomeRun through Channels DVR created a new user every few seconds
-(issue #89). Channels adds the tuner's signal stats to the end of each "Watching" line, and the
-client's name, which is also its user, is read from that line. The parser only removed stats that
-start with "buf=", which is how M3U sources like Dispatcharr begin; an HDHomeRun's begin with its
-signal ("strength=61% quality=100% symbol=100% rate=6.8Mb/sec buf=0% drop=0%").
+When someone watched live TV from an HDHomeRun tuner through Channels DVR, Tracearr created a new
+user every few seconds. One person reported about 1,800 users this way (issue #89). Channels DVR
+reports each viewer as a line such as "Watching ch4.1 from Living Room TV", and Tracearr uses the
+device name at the end, "Living Room TV", as that viewer's user.
 
-Any trailing run of name=value stats after a colon is now removed, whatever the first one is, so the
-client keeps one name as its signal changes. Recording lines, the Streaming Now card and the alerts
-use the same parser, so they're covered too. Users already created this way aren't merged into the
-clean one; new viewing goes to the single clean user. Covered by unit tests with HDHomeRun lines;
-not yet seen on a running server, since this setup has no HDHomeRun.
+Channels DVR also adds the stream's statistics to the end of that line. Tracearr already removed
+them, but only when they started with "buf=", which is how they start for M3U sources such as
+Dispatcharr. For an HDHomeRun they start with the signal readings instead, for example "strength=61%
+quality=100% symbol=100% rate=6.8Mb/sec buf=0% drop=0%". Those readings stayed attached to the
+device name, and because they change constantly, every change looked like a new device.
+
+Tracearr now removes the statistics however they start, so the device keeps one name while the
+signal changes. The same fix applies to recordings, the Streaming Now card and the Channels DVR
+alerts, because they read these lines the same way. Users that were already created this way are
+not merged or removed; new viewing goes to the one correctly named user.
+
+This is covered by unit tests that use real HDHomeRun lines. It has not been tried on a running
+server, because this setup has no HDHomeRun.
 
 ## December 6, 2026 — Every media server can name its Dispatcharr users
 
