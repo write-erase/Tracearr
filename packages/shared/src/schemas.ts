@@ -7,6 +7,7 @@ import { LOGIN_ACCESS, isValidTimezone } from './constants.js';
 import { listDateBoundSchema, listSortSchema } from './listQuery.js';
 import { PLAYBACK_DECISIONS } from './playbackDecision.js';
 import { SERVER_TYPES, assertNever } from './serverTypes.js';
+import { joinDispatcharrUsers, splitDispatcharrUsers } from './dispatcharrRelayUsers.js';
 import { MEDIA_TYPES } from './types.js';
 
 // ============================================================================
@@ -315,12 +316,16 @@ export const updateServerSchema = z
     apiKey: z.string().trim().min(1).optional(),
     allowMemberLogin: z.boolean().optional(),
     updateTrack: z.enum(['auto', 'stable', 'prerelease']).optional(),
-    // Empty clears it.
+    // The Dispatcharr users this server signs in as, comma-separated (fork). Empty clears it.
     dispatcharrUser: z
       .string()
-      .trim()
-      .max(150)
-      .transform((value) => value || null)
+      .max(2000)
+      .transform((value) => joinDispatcharrUsers(splitDispatcharrUsers(value)))
+      .refine(
+        (value) =>
+          value === null || splitDispatcharrUsers(value).every((name) => name.length <= 150),
+        'Each Dispatcharr user name must be 150 characters or fewer'
+      )
       .nullable()
       .optional(),
   })

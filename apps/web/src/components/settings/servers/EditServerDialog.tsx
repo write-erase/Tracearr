@@ -5,8 +5,11 @@ import { CheckCircle2, Loader2 } from 'lucide-react';
 import {
   SERVER_COLOR_PALETTE,
   SERVER_PROFILES,
+  canHaveDispatcharrRelayUsers,
+  joinDispatcharrUsers,
   pickServerColor,
   serverLocationsSchema,
+  splitDispatcharrUsers,
 } from '@tracearr/shared';
 import type { Server, ServerUpdateTrack } from '@tracearr/shared';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -158,10 +161,12 @@ export function EditServerDialog({
   const [editApiKey, setEditApiKey] = useState('');
   const [editColor, setEditColor] = useState<string>(SERVER_COLOR_OPTIONS[3]?.hex ?? '#3B82F6');
   const [editUpdateTrack, setEditUpdateTrack] = useState<ServerUpdateTrack>('auto');
-  const [editDispatcharrUser, setEditDispatcharrUser] = useState('');
+  const [editDispatcharrUsers, setEditDispatcharrUsers] = useState<string[]>([]);
   const [seededServer, setSeededServer] = useState<Server | null>(null);
   const isDispatcharr = server?.type === 'dispatcharr';
   const isChannelsDvr = server?.type === 'channels_dvr';
+  // Every server but Dispatcharr can name the Dispatcharr users it signs in as (fork)
+  const canNameDispatcharrUsers = !!server && canHaveDispatcharrRelayUsers(server.type);
   const [dispatcharr, setDispatcharr] = useState(emptyDispatcharrForm);
   const plexOAuth = !!server && SERVER_PROFILES[server.type].addServerAuth === 'plexOAuth';
   const locked = !!server?.historicalAt;
@@ -196,7 +201,7 @@ export function EditServerDialog({
       });
       setEditApiKey('');
       setEditUpdateTrack(server.updateTrack ?? 'auto');
-      setEditDispatcharrUser(server.dispatcharrUser ?? '');
+      setEditDispatcharrUsers(splitDispatcharrUsers(server.dispatcharrUser));
       const otherColors = servers.filter((s) => s.id !== server.id).map((s) => s.color);
       setEditColor(server.color ?? pickServerColor(server.type, otherColors));
     }
@@ -251,7 +256,9 @@ export function EditServerDialog({
   // Only a Dispatcharr server in Tracearr has streams to hide, so the field needs one.
   const hasDispatcharr = servers.some((s) => s.type === 'dispatcharr');
   const hasDispatcharrUserChange =
-    isChannelsDvr && editDispatcharrUser.trim() !== (server?.dispatcharrUser ?? '');
+    canNameDispatcharrUsers &&
+    joinDispatcharrUsers(editDispatcharrUsers) !==
+      joinDispatcharrUsers(splitDispatcharrUsers(server?.dispatcharrUser));
   const hasServerChange =
     hasDispatcharrUserChange ||
     hasUpdateTrackChange ||
@@ -460,17 +467,21 @@ export function EditServerDialog({
               </FieldDescription>
             </Field>
           )}
-          {isChannelsDvr && hasDispatcharr && (
+          {canNameDispatcharrUsers && hasDispatcharr && (
             <Field>
               <FieldLabel htmlFor="edit-dispatcharr-user">
                 {t('servers.dispatcharrUser.label')}
               </FieldLabel>
               <DispatcharrUserField
                 id="edit-dispatcharr-user"
-                value={editDispatcharrUser}
-                onChange={setEditDispatcharrUser}
+                value={editDispatcharrUsers}
+                onChange={setEditDispatcharrUsers}
               />
-              <FieldDescription>{t('servers.dispatcharrUser.hint')}</FieldDescription>
+              <FieldDescription>
+                {isChannelsDvr
+                  ? t('servers.dispatcharrUser.hint')
+                  : t('servers.dispatcharrUser.hintMediaServer')}
+              </FieldDescription>
             </Field>
           )}
           {isChannelsDvr && server && !locked && (
@@ -523,7 +534,7 @@ export function EditServerDialog({
                   apiKey: hasApiKeyChange ? editApiKey.trim() : undefined,
                   updateTrack: hasUpdateTrackChange ? editUpdateTrack : undefined,
                   dispatcharrUser: hasDispatcharrUserChange
-                    ? editDispatcharrUser.trim() || null
+                    ? joinDispatcharrUsers(editDispatcharrUsers)
                     : undefined,
                 });
               } else {

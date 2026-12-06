@@ -336,9 +336,10 @@
       "hint": "Automatic follows pre-releases when this server runs one, and stable releases otherwise."
     },
     "dispatcharrUser": {
-      "label": "Dispatcharr user",
-      "hint": "If this server uses a Dispatcharr M3U link with an XC username in it, select that user in the dropdown. That user's Dispatcharr streams are then hidden, since they're this server fetching channels that already show as Channels DVR sessions. The same user in another player still shows.",
-      "placeholder": "Choose or type a user",
+      "label": "Dispatcharr users",
+      "hint": "If this server uses a Dispatcharr M3U link with an XC username in it, select that user in the dropdown (pick more than one if it uses several). Their Dispatcharr streams are then hidden, since they're this server fetching channels that already show as Channels DVR sessions. The same user in another player still shows.",
+      "hintMediaServer": "If this server gets channels or VOD from Dispatcharr, select the Dispatcharr users it signs in as (pick more than one if it uses several). Their Dispatcharr streams are then hidden from Now Playing and history, since this server's viewers already show here. Every stream from those users is hidden, so pick users only this server uses.",
+      "placeholder": "Choose or type users",
       "notListed": "Not listed? Type the username in the search box.",
       "none": "None",
       "search": "Search or type a name",

@@ -29,6 +29,7 @@ For the full feature tour, see [upstream's README](https://github.com/connorgall
 - Stream details for Live TV shows bitrate, codecs and video resolution,
 - Support for Catch-Up (Timeshift) sessions, with small badge and custom card.
 - An alert when an M3U account has every provider connection in use.
+- A Plex, Jellyfin, Emby, tofa, Silo or Channels DVR server that gets channels or VOD from Dispatcharr can name the Dispatcharr users it signs in as, so its viewers are counted once and not again as Dispatcharr streams.
 - A Dispatcharr card on the dashboard: connections in use per M3U account (and how many live channels share one with several viewers), an "Update available" pill, and what's streaming now with who's watching each channel (Anonymous viewers included, even when Anonymous streams are ignored for Now Playing). With a Channels DVR server selected too, the two cards share the row.
 
 > [!NOTE]

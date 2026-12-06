@@ -83,7 +83,10 @@ export interface Server {
   latestVersion?: string | null;
   /** Channels DVR only: which releases the update checker follows */
   updateTrack?: ServerUpdateTrack;
-  /** Channels DVR only: the Dispatcharr user it signs in as, whose relay streams are hidden */
+  /**
+   * Every server type but Dispatcharr (fork): the Dispatcharr users it signs in as,
+   * comma-separated, whose relay streams are hidden
+   */
   dispatcharrUser?: string | null;
   /** When Tracearr stopped contacting this server. Null, or absent on older payloads, while it is live. */
   historicalAt?: string | null;

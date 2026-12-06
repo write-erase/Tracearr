@@ -18,7 +18,13 @@ const USERS = [
   { serverId: 'd1', serverName: 'Dispatcharr', login: 'my-house', displayName: 'my-house' },
 ];
 
-function Harness({ initial = '', onValue }: { initial?: string; onValue?: (v: string) => void }) {
+function Harness({
+  initial = [],
+  onValue,
+}: {
+  initial?: string[];
+  onValue?: (v: string[]) => void;
+}) {
   const [value, setValue] = useState(initial);
   return (
     <>
@@ -53,8 +59,24 @@ describe('DispatcharrUserField', () => {
     expect(screen.getByText('servers.dispatcharrUser.notListed')).toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'Mom Lennemann (moms-house)' }));
 
-    expect(onValue).toHaveBeenLastCalledWith('moms-house');
+    expect(onValue).toHaveBeenLastCalledWith(['moms-house']);
     expect(trigger()).toHaveTextContent('Mom Lennemann (moms-house)');
+  });
+
+  it('picks several users, and picking one again removes it (fork)', async () => {
+    const user = userEvent.setup();
+    const onValue = vi.fn();
+    render(<Harness onValue={onValue} />);
+
+    await user.click(trigger());
+    await user.click(await screen.findByRole('option', { name: 'Mom Lennemann (moms-house)' }));
+    // The list stays open for the next pick
+    await user.click(screen.getByRole('option', { name: 'my-house' }));
+    expect(onValue).toHaveBeenLastCalledWith(['moms-house', 'my-house']);
+    expect(trigger()).toHaveTextContent('Mom Lennemann (moms-house), my-house');
+
+    await user.click(screen.getByRole('option', { name: 'Mom Lennemann (moms-house)' }));
+    expect(onValue).toHaveBeenLastCalledWith(['my-house']);
   });
 
   it('narrows the list as you type, by sign-in or display name', async () => {
@@ -82,27 +104,27 @@ describe('DispatcharrUserField', () => {
       screen.getByRole('option', { name: 'servers.dispatcharrUser.useTyped {"name":"grandmas"}' })
     );
 
-    expect(onValue).toHaveBeenLastCalledWith('grandmas');
+    expect(onValue).toHaveBeenLastCalledWith(['grandmas']);
     expect(trigger()).toHaveTextContent('grandmas');
   });
 
-  it('clears the user with None', async () => {
+  it('clears every user with None', async () => {
     const user = userEvent.setup();
     const onValue = vi.fn();
-    render(<Harness initial="moms-house" onValue={onValue} />);
+    render(<Harness initial={['moms-house', 'my-house']} onValue={onValue} />);
 
     await user.click(trigger());
     await user.click(await screen.findByRole('option', { name: 'servers.dispatcharrUser.none' }));
 
-    expect(onValue).toHaveBeenLastCalledWith('');
+    expect(onValue).toHaveBeenLastCalledWith([]);
   });
 
   it('still recognises a saved display name, and shows a saved name the list lacks', () => {
-    const { unmount } = render(<Harness initial="Mom Lennemann" />);
+    const { unmount } = render(<Harness initial={['Mom Lennemann']} />);
     expect(trigger()).toHaveTextContent('Mom Lennemann (moms-house)');
     unmount();
 
-    render(<Harness initial="old-login" />);
+    render(<Harness initial={['old-login']} />);
     expect(trigger()).toHaveTextContent('old-login');
   });
 
@@ -118,6 +140,6 @@ describe('DispatcharrUserField', () => {
       screen.getByRole('option', { name: 'servers.dispatcharrUser.useTyped {"name":"x1"}' })
     );
 
-    expect(onValue).toHaveBeenLastCalledWith('x1');
+    expect(onValue).toHaveBeenLastCalledWith(['x1']);
   });
 });
