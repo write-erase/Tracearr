@@ -1,5 +1,26 @@
 # Tracearr Fork Information
 
+## December 6, 2026 — Channels DVR: HDHomeRun signal stats no longer create new users
+
+When someone watched live TV from an HDHomeRun tuner through Channels DVR, Tracearr created a new
+user every few seconds. One person reported about 1,800 users this way (issue #89). Channels DVR
+reports each viewer as a line such as "Watching ch4.1 from Living Room TV", and Tracearr uses the
+device name at the end, "Living Room TV", as that viewer's user.
+
+Channels DVR also adds the stream's statistics to the end of that line. Tracearr already removed
+them, but only when they started with "buf=", which is how they start for M3U sources such as
+Dispatcharr. For an HDHomeRun they start with the signal readings instead, for example "strength=61%
+quality=100% symbol=100% rate=6.8Mb/sec buf=0% drop=0%". Those readings stayed attached to the
+device name, and because they change constantly, every change looked like a new device.
+
+Tracearr now removes the statistics however they start, so the device keeps one name while the
+signal changes. The same fix applies to recordings, the Streaming Now card and the Channels DVR
+alerts, because they read these lines the same way. Users that were already created this way are
+not merged or removed; new viewing goes to the one correctly named user.
+
+This is covered by unit tests that use real HDHomeRun lines. It has not been tried on a running
+server, because this setup has no HDHomeRun.
+
 ## December 6, 2026 — Every media server can name its Dispatcharr users
 
 A server that gets channels or VOD from Dispatcharr shows each viewer twice: once as its own

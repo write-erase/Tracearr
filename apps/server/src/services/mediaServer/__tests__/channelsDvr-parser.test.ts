@@ -188,6 +188,32 @@ describe('Channels DVR parser', () => {
     expect(s!.sessionKey).toBe('6-stream-M3U-DispatcharrHLS-210-192.168.30.8');
   });
 
+  // Issue #89: the HDHomeRun's signal stats ended up in the client's name, and since they change
+  // every few seconds each reading became a new user (fork).
+  it("keeps an HDHomeRun's signal stats out of the client's name", () => {
+    const reading = (strength: number, rate: string) =>
+      parseWatchActivity({
+        key: '7-ch4.1-dHDHR-ip192.168.1.20',
+        text: `Watching ch4.1 WDIV-HD: Local 4 News from Living Room TV: strength=${strength}% quality=100% symbol=100% rate=${rate} buf=0% drop=0%`,
+      });
+    const first = reading(61, '6.8Mb/sec');
+    const later = reading(58, '7.1Mb/sec');
+
+    expect(first?.clientName).toBe('Living Room TV');
+    expect(later?.clientName).toBe('Living Room TV');
+    expect(first?.title).toBe('WDIV-HD');
+    expect(first?.programme).toBe('Local 4 News');
+  });
+
+  it('keeps the stats out of the name when a playback status comes first', () => {
+    const parsed = parseWatchActivity({
+      key: '7-ch4.1-dHDHR-ip192.168.1.20',
+      text: 'Watching ch4.1 from Living Room TV (Remux Starting: 5s @ 1.0x (60fps)): strength=61% quality=100% symbol=100% rate=6.8Mb/sec buf=0% drop=0%',
+    });
+    expect(parsed?.clientName).toBe('Living Room TV');
+    expect(parsed?.videoDecision).toBe('copy');
+  });
+
   it('matches artwork independently when Channels DVR users watch different channels', () => {
     const sessions = parseSessionsFromDvr(
       dvr({
