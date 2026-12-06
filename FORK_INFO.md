@@ -1,5 +1,32 @@
 # Tracearr Fork Information
 
+## December 6, 2026 — Every media server can name its Dispatcharr users
+
+A server that gets channels or VOD from Dispatcharr shows each viewer twice: once as its own
+session, and again as a Dispatcharr stream under the Dispatcharr user it signs in as. Channels DVR
+servers already had a "Dispatcharr user" setting to hide that second copy. Plex, Jellyfin, Emby,
+tofa and Silo servers now have it too (every server type but Dispatcharr itself), and every server can name several users, for one that signs in as more
+than one (live TV and VOD under different logins, say).
+
+The users are hidden from Now Playing and history, so watch stats count each viewer once. For
+Channels DVR, only streams with Channels DVR's own user agent are hidden, as before. For the other
+types, every stream from those users is hidden whatever its user agent, since Emby
+sends VLC's for live TV, FFmpeg's when transcoding and none for direct VOD. So the setting's hint
+asks for users only that server uses; the Dispatcharr card still shows their streams, since they
+still use provider connections.
+
+The setting is stored as before, in the server's `dispatcharr_user` column, now holding the names
+comma-separated (Dispatcharr sign-in names can't contain a comma). No migration: a saved single
+name reads as a list of one. In the edit dialog, picking a user adds it, picking it again removes
+it, and None clears them all. Asked for by bruor, who runs Emby servers behind Dispatcharr through
+Fencerr with one Dispatcharr user per Emby server.
+
+Covered by unit and component tests; not yet seen on a running server.
+
+Also fixed: a shared-package test still expected 29 automation triggers. The tuner conflict and M3U
+account full alerts (December 4) made it 31, and that test wasn't run then because CI doesn't run
+the shared package's tests.
+
 ## December 5, 2026 — Connor's latest main merged: music library null byte fix
 
 This brings in Connor's latest `main` (up to `33379680`). His one code change fixes music library

@@ -147,10 +147,7 @@ import type {
 } from './types.js';
 import { excludeUncountableSessions } from './utils.js';
 import { broadcastViolations } from './violations.js';
-import {
-  getChannelsDvrRelayUsers,
-  withoutChannelsDvrRelays,
-} from '../../services/channelsDvrRelays.js';
+import { getRelayUsers, withoutRelaySessions } from '../../services/channelsDvrRelays.js';
 
 // ============================================================================
 // Module State
@@ -1040,11 +1037,11 @@ export async function processServerSessions(
       name: server.name,
     });
     const fetchedSessions = options.mediaSessions ?? (await client.getSessions());
-    // A Channels DVR server fetching a channel from Dispatcharr under its own login is already
-    // the Channels DVR session; hide its Dispatcharr side so the viewer shows once.
+    // A Channels DVR, Emby, Jellyfin or Plex server fetching from Dispatcharr under its own login
+    // is already that server's session; hide its Dispatcharr side so the viewer shows once.
     const mediaSessions =
       server.type === 'dispatcharr'
-        ? withoutChannelsDvrRelays(fetchedSessions, await getChannelsDvrRelayUsers())
+        ? withoutRelaySessions(fetchedSessions, await getRelayUsers())
         : fetchedSessions;
     sseManager.nudgeReconnect(server.id);
     const { sessionIdentity } = SERVER_PROFILES[server.type];

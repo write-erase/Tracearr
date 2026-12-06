@@ -171,17 +171,44 @@ describe('EditServerDialog', () => {
     expect(screen.queryByLabelText('servers.dispatcharrUser.label')).not.toBeInTheDocument();
   });
 
-  it('has no Dispatcharr user field for other server types', () => {
+  it('has no Dispatcharr user field for server types that cannot relay Dispatcharr', () => {
+    const dispatcharr = server({ id: 'd', type: 'dispatcharr' });
     render(
       <EditServerDialog
-        server={server()}
-        servers={[]}
+        server={dispatcharr}
+        servers={[dispatcharr]}
         onClose={vi.fn()}
         onUpdate={vi.fn()}
         isUpdating={false}
       />
     );
     expect(screen.queryByLabelText('servers.dispatcharrUser.label')).not.toBeInTheDocument();
+  });
+
+  it('saves several Dispatcharr users for an Emby server, with its own hint (fork)', async () => {
+    const onUpdate = vi.fn();
+    const emby = server({ type: 'emby', name: 'Living Room Emby', url: 'http://10.0.0.7:8096' });
+    render(
+      <EditServerDialog
+        server={emby}
+        servers={[emby, server({ id: 'd', type: 'dispatcharr' })]}
+        onClose={vi.fn()}
+        onUpdate={onUpdate}
+        isUpdating={false}
+      />
+    );
+    expect(screen.getByText('servers.dispatcharrUser.hintMediaServer')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('servers.dispatcharrUser.label'));
+    const search = await screen.findByPlaceholderText('servers.dispatcharrUser.search');
+    await userEvent.type(search, 'emby-live');
+    await userEvent.click(screen.getByRole('option', { name: 'servers.dispatcharrUser.useTyped' }));
+    await userEvent.type(search, 'emby-vod');
+    await userEvent.click(screen.getByRole('option', { name: 'servers.dispatcharrUser.useTyped' }));
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'common:actions.update' }));
+    expect(onUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ dispatcharrUser: 'emby-live,emby-vod' })
+    );
   });
 
   it('switches Dispatcharr token auth to complete credentials without exposing saved secrets', async () => {
