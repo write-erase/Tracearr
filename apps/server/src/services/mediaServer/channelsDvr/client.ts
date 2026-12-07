@@ -1,4 +1,4 @@
-import { fetchJson, fetchText } from '../../../utils/http.js';
+import { fetchJson, fetchRaw, fetchText } from '../../../utils/http.js';
 import { calculateProgress } from '../shared/parserUtils.js';
 import { applyPauseState } from './playbackState.js';
 import { readDeviceStatuses } from './deviceStatus.js';
@@ -57,6 +57,7 @@ import {
   type RecentRecordingIssue,
 } from './recent.js';
 import { runChannelsDvrCheck } from './check.js';
+import { readFileSizes } from './fileSizes.js';
 import type { DvrSourceConflict } from '../../notifications/events.js';
 import { isDockerGatewayAddress, type ChannelsDvrCheck } from '@tracearr/shared';
 
@@ -255,6 +256,8 @@ export class ChannelsDvrClient implements IMediaServerClient {
     string,
     { data: Record<string, unknown>[]; expiresAt: number }
   >();
+  private fileSizesCache: { data: Map<string, number>; expiresAt: number } | null = null;
+  private fileSizesRefresh: Promise<Map<string, number>> | null = null;
   /** Channels client app remote-control API (runs on each playback device) */
   private static readonly CLIENT_API_PORT = 57000;
   private static readonly CLIENT_PROBE_TIMEOUT_MS = 2000;
@@ -1278,27 +1281,39 @@ export class ChannelsDvrClient implements IMediaServerClient {
   }
 
   /**
-   * File sizes keyed by DVR file id, from `GET /dvr/files` (one request for every file).
-   * The /api/v1 library lists carry no size. Best effort: on failure sizes stay unknown.
+   * File sizes keyed by DVR file id, from `GET /dvr/files` (one request for every file). The
+   * /api/v1 library lists carry no size. The list is read in pieces as it downloads, since with
+   * large imports it can be too big to read as one string (see fileSizes.ts). Read once per sync
+   * like the library lists, and shared by the requests that need it at the same time. Best
+   * effort: on failure sizes stay unknown.
    */
   private async getFileSizes(): Promise<Map<string, number>> {
-    const sizes = new Map<string, number>();
-    try {
-      for (const file of await this.getLibraryList('/dvr/files')) {
-        const id = file.ID ?? file.id;
-        const size = file.FileSize ?? file.file_size;
-        if (
-          (typeof id === 'string' || typeof id === 'number') &&
-          typeof size === 'number' &&
-          size > 0
-        ) {
-          sizes.set(String(id), size);
-        }
-      }
-    } catch {
-      // Older servers or a failed request: leave sizes unknown rather than failing the sync.
+    if (this.fileSizesCache && this.fileSizesCache.expiresAt > Date.now()) {
+      return this.fileSizesCache.data;
     }
-    return sizes;
+    this.fileSizesRefresh ??= (async () => {
+      try {
+        const response = await fetchRaw(`${this.baseUrl}/dvr/files`, {
+          headers: { Accept: 'application/json' },
+          service: 'channels-dvr',
+          timeout: 60000,
+        });
+        const sizes = response.body
+          ? await readFileSizes(response.body)
+          : new Map<string, number>();
+        this.fileSizesCache = {
+          data: sizes,
+          expiresAt: Date.now() + ChannelsDvrClient.LIBRARY_LIST_TTL_MS,
+        };
+        return sizes;
+      } catch {
+        // Older servers or a failed request: leave sizes unknown rather than failing the sync.
+        return new Map<string, number>();
+      } finally {
+        this.fileSizesRefresh = null;
+      }
+    })();
+    return this.fileSizesRefresh;
   }
 
   private static withSizes(
