@@ -1,5 +1,25 @@
 # Tracearr Fork Information
 
+## December 7, 2026 — Channels DVR: library file sizes read again with a large library
+
+Tracearr gets the size of each Channels DVR movie and episode from Channels DVR's full file list,
+because the library lists don't include sizes. That full list includes every imported file, and
+after a large import on our server it reached about 600 MB. That is more than Node can read as one
+piece of text, so the library sync most likely stopped getting any sizes.
+
+The sync didn't fail when this happened. It kept going without sizes, so Channels DVR movies and
+episodes would have shown no size, and Channels DVR storage would have looked empty or too small.
+The failed download also cost about 6 seconds on every sync.
+
+Tracearr now reads the full file list in pieces as it downloads. It cuts out one file's entry at a
+time, keeps only that file's id and size, and drops the rest, so memory use stays small however long
+the list gets. A sync that asks for sizes several times shares one download.
+
+This is covered by unit tests, including text split at every possible point. On a local build
+against our Channels DVR server, it read sizes for 15,150 files in under 10 seconds. After a sync, a
+recording Channels DVR made showed 1.1 GB, matching its file. Imported movies that are `.strm` links
+correctly show close to nothing, because the link file is only about 95 bytes.
+
 ## December 7, 2026 — Channels DVR card: shows straight away again with a large library
 
 After a large movie import, the Channels DVR card on the dashboard took 7 to 8 seconds to appear,
