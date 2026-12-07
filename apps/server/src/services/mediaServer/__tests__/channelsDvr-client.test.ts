@@ -628,26 +628,34 @@ describe('Channels DVR recordings and live progress', () => {
     ]);
   });
 
+  /** A finished recording that stopped early: 10 minutes of a 30-minute job. */
+  const recentFile = (nowSec: number) => ({
+    ID: '1353',
+    JobID: '1794874205-ch1',
+    GroupID: 'KOCO 5 News at 6pm',
+    CreatedAt: nowSec - 900,
+    Duration: 600,
+    Completed: true,
+    Cancelled: true,
+    ChannelNumber: '1',
+    JobDuration: 1800,
+    Airing: { Title: 'KOCO 5 News at 6pm' },
+  });
+  const calls = (part: string) =>
+    vi.mocked(fetchJson).mock.calls.filter(([url]) => String(url).includes(part)).length;
+
   it('lists recordings finished in the last day, with channel logo artwork as a fallback', async () => {
     const nowSec = Math.round(Date.now() / 1000);
     vi.mocked(fetchJson).mockImplementation((async (url: string) => {
       if (url.endsWith('/dvr')) return { activity: {} };
-      if (url.endsWith('/dvr/files'))
+      if (url.endsWith('/api/v1/episodes?source=recordings'))
         return [
-          {
-            ID: '1353',
-            JobID: '1794874205-ch1',
-            GroupID: 'KOCO 5 News at 6pm',
-            CreatedAt: nowSec - 900,
-            Duration: 600,
-            Completed: true,
-            Cancelled: true,
-            ChannelNumber: '1',
-            JobDuration: 1800,
-            Airing: { Title: 'KOCO 5 News at 6pm' },
-          },
-          { ID: '585', CreatedAt: nowSec - 900, Completed: true, ImportPath: '/media/TV/x' },
+          { id: '1353', created_at: (nowSec - 900) * 1000 },
+          // Started three days ago: never read
+          { id: '900', created_at: (nowSec - 3 * 86400) * 1000 },
         ];
+      if (url.endsWith('/api/v1/movies?source=recordings')) return [];
+      if (url.endsWith('/dvr/files/1353')) return recentFile(nowSec);
       if (url.includes('/guide')) return guide;
       return [];
     }) as never);
@@ -656,24 +664,110 @@ describe('Channels DVR recordings and live progress', () => {
     expect(schedule.recent).toEqual([
       expect.objectContaining({
         fileId: '1353',
+        jobId: '1794874205-ch1',
         title: 'KOCO 5 News at 6pm',
         startedAt: new Date((nowSec - 900) * 1000).toISOString(),
         endedAt: new Date((nowSec - 300) * 1000).toISOString(),
+        durationSec: 600,
+        scheduledSec: 1800,
         thumbPath: '/dvr/guide/channels/1/logo',
         issues: ['stoppedEarly'],
       }),
     ]);
+    // The full file list is never read, and neither is the file that started days ago.
+    expect(calls('/dvr/files/900')).toBe(0);
+    const urls = vi.mocked(fetchJson).mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url.endsWith('/dvr/files'))).toEqual([]);
   });
 
-  it('still builds the schedule when the file list is unavailable', async () => {
+  it('still builds the schedule when the recordings lists are unavailable', async () => {
     vi.mocked(fetchJson).mockImplementation((async (url: string) => {
       if (url.endsWith('/dvr')) return { activity: {} };
-      if (url.endsWith('/dvr/files')) throw new Error('timeout');
+      if (url.includes('/api/v1/episodes')) throw new Error('timeout');
       return [];
     }) as never);
 
     const schedule = await client().getSchedule();
     expect(schedule.recent).toEqual([]);
+  });
+
+  it('shows the last list straight away while a slow refresh runs in the background', async () => {
+    const nowSec = Math.round(Date.now() / 1000);
+    let slow = false;
+    vi.mocked(fetchJson).mockImplementation((async (url: string) => {
+      if (url.endsWith('/dvr')) return { activity: {} };
+      if (url.includes('/api/v1/episodes')) {
+        if (slow) return new Promise(() => {});
+        return [{ id: '1353', created_at: (nowSec - 900) * 1000 }];
+      }
+      if (url.endsWith('/dvr/files/1353')) return recentFile(nowSec);
+      return [];
+    }) as never);
+
+    expect((await client().getSchedule()).recent).toHaveLength(1);
+
+    // A minute later Channels DVR stops answering; the panel still shows the last list.
+    slow = true;
+    vi.setSystemTime((NOW + 61) * 1000);
+    expect((await client().getSchedule()).recent.map((r) => r.fileId)).toEqual(['1353']);
+    expect((await client().getSchedule()).recent.map((r) => r.fileId)).toEqual(['1353']);
+    // Only one refresh is in flight, however many times the panel asks.
+    expect(calls('/api/v1/episodes')).toBe(2);
+  });
+
+  it('waits at most a moment for the first list', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(NOW * 1000);
+    vi.mocked(fetchJson).mockImplementation((async (url: string) => {
+      if (url.endsWith('/dvr')) return { activity: {} };
+      if (url.includes('/api/v1/episodes')) return new Promise(() => {});
+      return [];
+    }) as never);
+
+    const pending = client().getSchedule();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect((await pending).recent).toEqual([]);
+  });
+
+  it('waits two minutes after a failed refresh before asking again', async () => {
+    vi.mocked(fetchJson).mockImplementation((async (url: string) => {
+      if (url.endsWith('/dvr')) return { activity: {} };
+      if (url.includes('/api/v1/episodes')) throw new Error('timeout');
+      return [];
+    }) as never);
+
+    await client().getSchedule();
+    vi.setSystemTime((NOW + 90) * 1000);
+    await client().getSchedule();
+    expect(calls('/api/v1/episodes')).toBe(1);
+
+    vi.setSystemTime((NOW + 121) * 1000);
+    await client().getSchedule();
+    expect(calls('/api/v1/episodes')).toBe(2);
+  });
+
+  it('keeps how a file looked last time when reading it on its own fails', async () => {
+    const nowSec = Math.round(Date.now() / 1000);
+    let fileFails = false;
+    vi.mocked(fetchJson).mockImplementation((async (url: string) => {
+      if (url.endsWith('/dvr')) return { activity: {} };
+      if (url.includes('/api/v1/episodes'))
+        return [{ id: '1353', created_at: (nowSec - 900) * 1000 }];
+      if (url.endsWith('/dvr/files/1353')) {
+        if (fileFails) throw new Error('timeout');
+        return recentFile(nowSec);
+      }
+      return [];
+    }) as never);
+
+    await client().getSchedule();
+    fileFails = true;
+    vi.setSystemTime((NOW + 61) * 1000);
+    await client().getSchedule(); // serves the last list and starts the refresh
+    await vi.waitFor(() => expect(calls('/dvr/files/1353')).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 0)); // let the refresh finish
+    const schedule = await client().getSchedule();
+    expect(schedule.recent.map((r) => [r.fileId, r.scheduledSec])).toEqual([['1353', 1800]]);
   });
 
   it('still lists recordings when the job list and tuner count are unavailable', async () => {

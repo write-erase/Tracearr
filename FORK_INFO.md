@@ -1,5 +1,29 @@
 # Tracearr Fork Information
 
+## December 7, 2026 — Channels DVR card: shows straight away again with a large library
+
+After a large movie import, the Channels DVR card on the dashboard took 7 to 8 seconds to appear,
+while the Dispatcharr card appeared at once. The card waited for its Recently Recorded list, which
+was built from Channels DVR's full file list. That list includes every imported file, and after the
+import it was about 600 MB and took about 6 seconds to download.
+
+That is also larger than the biggest piece of text Node can read at once, so Tracearr most likely
+could not read the list at all. The card waited the full 6 seconds on every load and then showed
+Recently Recorded empty. A failed read was not saved, so the next load tried again.
+
+Recently Recorded now starts from Channels DVR's recordings-only lists of episodes and movies, which
+leave out imported files and stay small. Each recording from about the last day and a half is then
+read on its own, which takes milliseconds and gives exactly the details the row showed before. The
+rows look the same, including "3 min of 30 min" on a recording that stopped early.
+
+The card also no longer waits for this list. It shows the last list it had and refreshes it in the
+background once it's a minute old. If Channels DVR doesn't answer, the last list stays and Tracearr
+waits two minutes before asking again. The library page's file sizes still come from the full file
+list and are not changed here.
+
+This is covered by unit tests. On the affected server, a single file was read in 13 ms and the
+recordings-only episode list was about 1 KB, against about 600 MB for the full file list.
+
 ## December 7, 2026 — TimescaleDB loader pinned in the database images
 
 Someone using the supervised image reported that TimescaleDB would not load. The error said the

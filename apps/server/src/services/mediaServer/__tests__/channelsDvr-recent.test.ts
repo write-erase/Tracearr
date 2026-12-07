@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recentRecordings } from '../channelsDvr/recent.js';
+import { recentRecordings, recordingIdsSince } from '../channelsDvr/recent.js';
 
 // A real GET /dvr/files recording (a 3-minute manual recording, started 10 minutes into the airing)
 const RECORDING = {
@@ -128,5 +128,35 @@ describe('recentRecordings', () => {
 
   it('reads nothing from a response that is not a list', () => {
     expect(recentRecordings({ error: 'x' }, NOW, DAY)).toEqual([]);
+  });
+});
+
+describe('recordingIdsSince', () => {
+  // created_at is epoch milliseconds in the library lists
+  const ms = (sec: number) => sec * 1000;
+
+  it('keeps recordings that started after the cut-off, newest first, across both lists', () => {
+    const episodes = [
+      { id: '1365', created_at: ms(NOW - 600) },
+      { id: '1200', created_at: ms(NOW - 3 * DAY) },
+    ];
+    const movies = [{ id: '1370', created_at: ms(NOW - 60) }];
+    expect(recordingIdsSince([episodes, movies], NOW - DAY, 100)).toEqual(['1370', '1365']);
+  });
+
+  it('reads numeric ids, skips entries without an id or start, and lists each id once', () => {
+    const list = [
+      { id: 1365, created_at: ms(NOW - 600) },
+      { id: '1365', created_at: ms(NOW - 600) },
+      { created_at: ms(NOW - 60) },
+      { id: '1366' },
+      null,
+    ];
+    expect(recordingIdsSince([list], NOW - DAY, 100)).toEqual(['1365']);
+  });
+
+  it('stops at the limit and ignores a response that is not a list', () => {
+    const list = [1, 2, 3].map((n) => ({ id: String(n), created_at: ms(NOW - n) }));
+    expect(recordingIdsSince([list, { error: 'x' }], NOW - DAY, 2)).toEqual(['1', '2']);
   });
 });
