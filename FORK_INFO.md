@@ -1,5 +1,20 @@
 # Tracearr Fork Information
 
+## December 7, 2026 — Connor's latest main merged: dependency updates
+
+This brings in Connor's latest `main` (up to `676283985`). It has no new features or bug fixes,
+only updates from his automatic dependency bot. Node goes to 26.14 and pnpm to 12.26, and
+better-auth, tiptap, Tailscale and Redis move to newer versions. The pinned base Docker images and
+the Redis and Mailpit images used in testing are also updated.
+
+Two of the updates are new major versions. The first is @fastify/static 11, which sends the web
+app's files. Its only breaking change is that files whose names start with a dot now return "not
+found", and the web app has no such files. The second is jest-dom 8, which is only used in web tests.
+
+The only conflicts were in files this fork deleted: three of Connor's GitHub workflows and the Helm
+chart values. They stay deleted. The fork's TimescaleDB loader pin is kept in both Dockerfiles,
+alongside Connor's newer Redis and Tailscale versions.
+
 ## December 7, 2026 — Channels DVR: library file sizes read again with a large library
 
 Tracearr gets the size of each Channels DVR movie and episode from Channels DVR's full file list,
