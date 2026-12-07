@@ -1,5 +1,27 @@
 # Tracearr Fork Information
 
+## December 7, 2026 — TimescaleDB loader pinned in the database images
+
+Someone using the supervised image reported that TimescaleDB would not load. The error said the
+image could install version 2.28.3, but PostgreSQL was asking for 2.28.5. The supervised image
+and the separate TimescaleDB image both pin TimescaleDB to 2.28.3, the last line that supports
+PostgreSQL 15.
+
+TimescaleDB comes in two packages: the extension itself and a small "loader" that tells
+PostgreSQL which version to use. The Dockerfiles pinned only the extension, and the extension asks
+for a loader of at least its own version, so every new build installed the newest loader instead.
+Once Timescale published a newer 2.28 loader, a freshly built image paired it with the 2.28.3
+extension files. On a new install, PostgreSQL then could not create the extension at all.
+
+Both Dockerfiles now pin the loader to the same version as the extension, so the two always match.
+They share one version setting, so a future bump moves both together. This is a bug in Connor's
+Dockerfiles as well; the fork fixes it in its own images without waiting for him.
+
+The published `supervised-3.3.0-r1` image was checked and has loader 2.28.5 with extension 2.28.3,
+which matches the report. A local build of the TimescaleDB image with this change installed both
+packages at 2.28.3. The supervised image installs the same two packages the same way, but it was not
+built locally.
+
 ## December 6, 2026 — Channels DVR: HDHomeRun signal stats no longer create new users
 
 When someone watched live TV from an HDHomeRun tuner through Channels DVR, Tracearr created a new

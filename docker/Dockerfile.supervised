@@ -71,6 +71,8 @@ RUN npm install -g --allow-scripts=pnpm pnpm@${PNPM_VERSION}
 # TimescaleDB 2.28.x is the last line PG15 supports (2.29+ requires PG16+).
 # Keep this pin on that line. Bumping past 2.28.x means a PG major
 # upgrade (dump/restore) first. Dockerfile.timescale carries the same pin.
+# The loader is pinned to the same version: left alone, apt installs the newest one, which
+# then asks PostgreSQL for a version this image has no files for (fork).
 # renovate: datasource=deb depName=timescaledb-2-postgresql-15
 ARG TIMESCALEDB_VERSION=2.28.3~debian12-1518
 RUN curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/postgresql-keyring.gpg \
@@ -81,6 +83,7 @@ RUN curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmo
     && apt-get install -y --no-install-recommends \
         postgresql-15 \
         "timescaledb-2-postgresql-15=${TIMESCALEDB_VERSION}" \
+        "timescaledb-2-loader-postgresql-15=${TIMESCALEDB_VERSION}" \
         timescaledb-tools \
         timescaledb-toolkit-postgresql-15 \
         attr \
