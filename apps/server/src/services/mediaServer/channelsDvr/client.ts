@@ -50,7 +50,12 @@ import {
 import type { ChannelsDvrActivityEntry } from './parser.js';
 import { parseLineups, type LineupSource } from './lineup.js';
 import { groupLiveStreams } from './streams.js';
-import { recentRecordings, type RecentRecording, type RecentRecordingIssue } from './recent.js';
+import {
+  recentRecordings,
+  recordingIdsSince,
+  type RecentRecording,
+  type RecentRecordingIssue,
+} from './recent.js';
 import { runChannelsDvrCheck } from './check.js';
 import type { DvrSourceConflict } from '../../notifications/events.js';
 import { isDockerGatewayAddress, type ChannelsDvrCheck } from '@tracearr/shared';
@@ -65,16 +70,25 @@ const tunersCache = new Map<
   { total: number | null; sources: TunerSource[]; names: Map<string, string>; expiresAt: number }
 >();
 /**
- * `GET /dvr/files` lists the whole DVR library, imports included, so the dashboard's Recently
- * Recorded list reads it at most once a minute per server.
+ * The dashboard's Recently Recorded list is refreshed at most once a minute per server, in the
+ * background, so the DVR panel never waits on it. After a failed refresh the last list is kept
+ * and the next try waits two minutes.
  */
 const RECENT_CACHE_TTL_MS = 60 * 1000;
+const RECENT_RETRY_MS = 2 * 60 * 1000;
+/** With no list yet, the panel waits this long for the first one before showing without it. */
+const RECENT_WAIT_TIMEOUT_MS = 1500;
 const recentCache = new Map<string, { data: RecentRecording[]; expiresAt: number }>();
+const recentRefresh = new Map<string, Promise<RecentRecording[]>>();
+/** Each recent file as Channels last described it, kept for when a single lookup fails. */
+const recentFiles = new Map<string, Map<string, unknown>>();
 /** Tests share a fake clock and a base URL; let them start each case with empty caches. */
 export function clearChannelsDvrScheduleCaches(): void {
   jobsCache.clear();
   tunersCache.clear();
   recentCache.clear();
+  recentRefresh.clear();
+  recentFiles.clear();
 }
 /** How far ahead the dashboard's Coming Up list looks, and how many it shows. */
 const UPCOMING_WINDOW_SEC = 24 * 60 * 60;
@@ -82,6 +96,14 @@ const UPCOMING_LIMIT = 10;
 /** How far back Recently Recorded looks, and the most it sends. */
 const RECENT_WINDOW_SEC = 24 * 60 * 60;
 const RECENT_LIMIT = 25;
+/**
+ * The library lists give when a recording started, not when it ended, so files that started up
+ * to 12 hours before the window are read too. At most this many files are read per refresh,
+ * this many at a time.
+ */
+const RECENT_LOOKBACK_SEC = RECENT_WINDOW_SEC + 12 * 60 * 60;
+const RECENT_LOOKUP_LIMIT = 100;
+const RECENT_LOOKUP_CONCURRENCY = 5;
 
 /**
  * Channels DVR client (sessions and library).
@@ -950,18 +972,93 @@ export class ChannelsDvrClient implements IMediaServerClient {
     return { recordings, upcoming, tuners, disk: parseDisk(status), recent, streams };
   }
 
-  /** Recordings finished in the last day (`GET /dvr/files`), newest first. */
+  /**
+   * Recordings finished in the last day, newest first. Serves the last list straight away and
+   * refreshes it in the background once it's a minute old. With no list yet, waits briefly for
+   * the first one.
+   */
   private async getRecentRecordings(): Promise<RecentRecording[]> {
-    const cached = recentCache.get(this.baseUrl);
+    const baseUrl = this.baseUrl;
+    const cached = recentCache.get(baseUrl);
     if (cached && cached.expiresAt > Date.now()) return cached.data;
-    const data = await fetchJson<unknown>(`${this.baseUrl}/dvr/files`, {
-      headers: { Accept: 'application/json' },
-      service: 'channels-dvr',
-      timeout: 30000,
-    });
-    const recent = recentRecordings(data, Date.now() / 1000, RECENT_WINDOW_SEC);
-    recentCache.set(this.baseUrl, { data: recent, expiresAt: Date.now() + RECENT_CACHE_TTL_MS });
-    return recent;
+
+    let refresh = recentRefresh.get(baseUrl);
+    if (!refresh) {
+      refresh = this.loadRecentRecordings()
+        .then(
+          (data) => {
+            recentCache.set(baseUrl, { data, expiresAt: Date.now() + RECENT_CACHE_TTL_MS });
+            return data;
+          },
+          () => {
+            // Keep the last list and wait before asking again, so a busy or unreachable
+            // Channels DVR isn't asked on every dashboard poll.
+            const data = recentCache.get(baseUrl)?.data ?? [];
+            recentCache.set(baseUrl, { data, expiresAt: Date.now() + RECENT_RETRY_MS });
+            return data;
+          }
+        )
+        .finally(() => {
+          recentRefresh.delete(baseUrl);
+        });
+      recentRefresh.set(baseUrl, refresh);
+    }
+    if (cached) return cached.data;
+
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        refresh,
+        new Promise<RecentRecording[]>((resolve) => {
+          timeout = setTimeout(() => resolve([]), RECENT_WAIT_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  }
+
+  /**
+   * Read the recordings-only library lists for the files that started recently, then read each
+   * of those files on its own. Throws if either list can't be read.
+   */
+  private async loadRecentRecordings(): Promise<RecentRecording[]> {
+    const baseUrl = this.baseUrl;
+    const lists = await Promise.all(
+      ['episodes', 'movies'].map((kind) =>
+        fetchJson<unknown>(`${baseUrl}/api/v1/${kind}?source=recordings`, {
+          headers: { Accept: 'application/json' },
+          service: 'channels-dvr',
+          timeout: 30000,
+        })
+      )
+    );
+    const ids = recordingIdsSince(
+      lists,
+      Date.now() / 1000 - RECENT_LOOKBACK_SEC,
+      RECENT_LOOKUP_LIMIT
+    );
+
+    const known = recentFiles.get(baseUrl) ?? new Map<string, unknown>();
+    const files = new Map<string, unknown>();
+    for (let i = 0; i < ids.length; i += RECENT_LOOKUP_CONCURRENCY) {
+      await Promise.all(
+        ids.slice(i, i + RECENT_LOOKUP_CONCURRENCY).map(async (id) => {
+          try {
+            const file = await fetchJson<unknown>(
+              `${baseUrl}/dvr/files/${encodeURIComponent(id)}`,
+              { headers: { Accept: 'application/json' }, service: 'channels-dvr', timeout: 10000 }
+            );
+            if (file && typeof file === 'object' && !Array.isArray(file)) files.set(id, file);
+          } catch {
+            // Fall back to how the file looked last time; it's read again next refresh.
+            if (known.has(id)) files.set(id, known.get(id));
+          }
+        })
+      );
+    }
+    recentFiles.set(baseUrl, files);
+    return recentRecordings([...files.values()], Date.now() / 1000, RECENT_WINDOW_SEC);
   }
 
   /**
