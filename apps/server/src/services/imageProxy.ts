@@ -41,6 +41,7 @@ import {
   SILO_PRESET_AVATAR_PATH,
   SILO_REQUEST_POSTER_PATH,
 } from './mediaServer/silo/parser.js';
+import { tmdbImageUrl } from '../utils/tmdbImage.js';
 
 // libvips defaults its thread pool to the core count, so one background
 // precache walk can own every core of a small box. Inputs are server-resized
@@ -90,33 +91,10 @@ const FALLBACK_ART = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height
 
 export type FallbackType = 'poster' | 'avatar' | 'art';
 
-// Dispatcharr VOD metadata can point directly at TMDB's public image CDN.
-// This is a narrow exception to origin pinning, never a general URL proxy.
-function dispatcharrTmdbImageUrl(imagePath: string): string | null {
-  try {
-    const parsed = new URL(imagePath);
-    if (
-      parsed.origin === 'https://image.tmdb.org' &&
-      !parsed.username &&
-      !parsed.password &&
-      !parsed.search &&
-      !parsed.hash &&
-      /^\/t\/p\/(?:original|w\d+(?:_and_h\d+_bestv2)?)\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/.test(
-        parsed.pathname
-      )
-    ) {
-      return parsed.href;
-    }
-  } catch {
-    // Relative paths continue through the configured Dispatcharr server.
-  }
-  return null;
-}
-
 export function normalizeDispatcharrImagePath(imagePath: string | null | undefined): string | null {
   const trimmed = imagePath?.trim();
   if (!trimmed) return null;
-  const tmdbUrl = dispatcharrTmdbImageUrl(trimmed);
+  const tmdbUrl = tmdbImageUrl(trimmed);
   if (tmdbUrl) return tmdbUrl;
   try {
     const parsed = new URL(trimmed);
@@ -550,8 +528,9 @@ export function buildUpstreamRequest(
 
   const baseUrl = server.url.replace(/\/$/, '');
 
-  if (server.type === 'dispatcharr') {
-    const tmdbUrl = dispatcharrTmdbImageUrl(imagePath);
+  // TMDB posters from Dispatcharr VOD and Channels DVR imports (fork): see utils/tmdbImage.ts
+  if (server.type === 'dispatcharr' || server.type === 'channels_dvr') {
+    const tmdbUrl = tmdbImageUrl(imagePath);
     if (tmdbUrl) {
       assertSafeProbeUrl(baseUrl);
       return { imageUrl: tmdbUrl, headers: {} };
@@ -701,8 +680,11 @@ async function fetchUpstreamImage(
   imageUrl: string,
   headers: Record<string, string>
 ): Promise<Response> {
-  // A redirect from TMDB (Dispatcharr VOD art) fails outright rather than come back as a 3xx (fork)
-  const tmdb = server.type === 'dispatcharr' && dispatcharrTmdbImageUrl(imageUrl) !== null;
+  // A redirect from TMDB (Dispatcharr VOD and Channels DVR import art) fails outright rather
+  // than come back as a 3xx (fork)
+  const tmdb =
+    (server.type === 'dispatcharr' || server.type === 'channels_dvr') &&
+    tmdbImageUrl(imageUrl) !== null;
   const init = {
     redirect: tmdb ? 'error' : 'manual',
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),

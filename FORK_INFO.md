@@ -1,5 +1,24 @@
 # Tracearr Fork Information
 
+## December 7, 2026 — Channels DVR: posters for imported movies and shows
+
+Movies and shows imported into Channels DVR showed "No Image" in Tracearr, even though Channels DVR
+showed their posters. For imported files, Channels DVR takes the poster from the file's metadata,
+which points at TMDB's image server. Tracearr only accepted posters from Channels DVR itself or its
+guide artwork, so it rejected these and used a frame from the video file instead.
+
+An imported file is often only a small link to a stream, a `.strm` file, with no video to take a
+frame from. Channels DVR answers those requests with a redirect, so no picture came back. Scrolling
+through thousands of these also ran into Tracearr's limit on image requests.
+
+Tracearr now accepts TMDB posters for Channels DVR, using the same narrow rule the fork already uses
+for Dispatcharr's VOD posters. Only `https://image.tmdb.org` is allowed, only with TMDB's usual image
+paths, and the request carries no login details. Posters appear after the next library sync.
+
+This is covered by unit tests, including addresses made to look like TMDB's, which are still
+refused. On a local build, imported movies on our Channels DVR server showed their posters after a
+library sync.
+
 ## December 7, 2026 — Connor's latest main merged: dependency updates
 
 This brings in Connor's latest `main` (up to `676283985`). It has no new features or bug fixes,

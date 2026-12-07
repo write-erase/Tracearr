@@ -1431,7 +1431,7 @@ describe('buildUpstreamRequest', () => {
     });
   });
 
-  it.each([
+  const UNSAFE_TMDB_LOOKALIKES = [
     'http://image.tmdb.org/t/p/w500/poster.jpg',
     'https://image.tmdb.org:8443/t/p/w500/poster.jpg',
     'https://image.tmdb.org.evil.example/t/p/w500/poster.jpg',
@@ -1444,13 +1444,18 @@ describe('buildUpstreamRequest', () => {
     'https://image.tmdb.org/t/p/w500/poster.svg',
     'https://169.254.169.254/latest/meta-data',
     '//image.tmdb.org/t/p/w500/poster.jpg',
-  ])('rejects an unapproved external Dispatcharr image URL: %s', (imagePath) => {
-    expect(() =>
-      buildUpstreamRequest({ ...baseServer, type: 'dispatcharr' } as never, imagePath)
-    ).toThrow(SsrfBlockedError);
-    const normalized = normalizeDispatcharrImagePath(imagePath);
-    expect(normalized).not.toMatch(/^https?:/);
-  });
+  ];
+
+  it.each(UNSAFE_TMDB_LOOKALIKES)(
+    'rejects an unapproved external Dispatcharr image URL: %s',
+    (imagePath) => {
+      expect(() =>
+        buildUpstreamRequest({ ...baseServer, type: 'dispatcharr' } as never, imagePath)
+      ).toThrow(SsrfBlockedError);
+      const normalized = normalizeDispatcharrImagePath(imagePath);
+      expect(normalized).not.toMatch(/^https?:/);
+    }
+  );
 
   it.each(['plex', 'jellyfin', 'emby'])('keeps external CDN URLs blocked for %s', (type) => {
     expect(() => buildUpstreamRequest({ ...baseServer, type } as never, TMDB_POSTER)).toThrow(
@@ -1481,6 +1486,24 @@ describe('buildUpstreamRequest', () => {
     const server = { ...baseServer, type: 'channels_dvr' } as never;
     expect(() => buildUpstreamRequest(server, imagePath)).not.toThrow();
   });
+
+  it.each([TMDB_POSTER, 'https://image.tmdb.org/t/p/w780/dXEtICgk28bDJbhrQObIfwtSgjv.jpg'])(
+    'allows a public TMDB poster for Channels DVR imports, with no headers: %s',
+    (imagePath) => {
+      expect(
+        buildUpstreamRequest({ ...baseServer, type: 'channels_dvr' } as never, imagePath)
+      ).toEqual({ imageUrl: imagePath, headers: {} });
+    }
+  );
+
+  it.each(UNSAFE_TMDB_LOOKALIKES)(
+    'rejects an unapproved external Channels DVR image URL: %s',
+    (imagePath) => {
+      expect(() =>
+        buildUpstreamRequest({ ...baseServer, type: 'channels_dvr' } as never, imagePath)
+      ).toThrow(SsrfBlockedError);
+    }
+  );
 
   it.each([
     '/poster.jpg',

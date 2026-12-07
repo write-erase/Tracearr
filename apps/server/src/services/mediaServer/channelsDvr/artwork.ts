@@ -1,10 +1,13 @@
+import { tmdbImageUrl } from '../../../utils/tmdbImage.js';
+
 /**
  * Convert artwork URLs returned by the Channels DVR library API into paths
  * that can safely be fetched through Tracearr's Channels DVR image proxy.
  *
  * Channels returns TMS poster URLs as well as local /dvr/uploads URLs. TMS
  * artwork is available through the server's /tmsimg proxy, so the image
- * pipeline never needs to fetch an arbitrary third-party URL.
+ * pipeline never needs to fetch an arbitrary third-party URL. The one
+ * exception is TMDB's image CDN, which imported files' metadata points at.
  */
 export function channelsDvrArtworkPath(baseUrl: string, raw: unknown): string | null {
   if (typeof raw !== 'string' || !raw.trim()) return null;
@@ -46,7 +49,9 @@ export function channelsDvrArtworkPath(baseUrl: string, raw: unknown): string | 
     return `/tmsimg${imageUrl.pathname}${imageUrl.search}`;
   }
 
-  return null;
+  // Imported movies and shows can carry a TMDB poster from their .nfo metadata. The image
+  // proxy fetches only TMDB's image CDN this way (see utils/tmdbImage.ts).
+  return tmdbImageUrl(value);
 }
 
 /** Library item IDs in Channels DVR are numeric strings. */

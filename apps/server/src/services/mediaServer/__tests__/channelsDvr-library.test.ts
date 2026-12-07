@@ -170,6 +170,14 @@ describe('Channels DVR library client', () => {
     expect(items.find((i) => i.ratingKey === '587')?.fileSize).toBeUndefined();
   });
 
+  it("uses a TMDB poster from an imported movie's metadata instead of its preview frame", () => {
+    const poster = 'https://image.tmdb.org/t/p/w780/dXEtICgk28bDJbhrQObIfwtSgjv.jpg';
+    expect(
+      mapMovie(BASE, { id: '4487', title: '1000 Miles From Christmas', image_url: poster })
+        ?.thumbPath
+    ).toBe(poster);
+  });
+
   it('adds file sizes to movies', async () => {
     const movie = { id: '900', title: 'Some Movie', created_at: 1786444588000 };
     vi.mocked(fetchJson).mockImplementation((async (url: string) =>
