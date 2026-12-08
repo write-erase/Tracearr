@@ -6,6 +6,15 @@
       "type": "fix",
       "text": "music library sync no longer fails when an artist or album tag contains a null byte",
       "refs": ["#1520"]
+    },
+    {
+      "type": "fix",
+      "text": "plays over time charts drop to zero on days without plays instead of drawing across them"
+    },
+    {
+      "type": "fix",
+      "text": "newsletter album art shows square and uncropped instead of cut to a movie poster shape",
+      "refs": ["#1531"]
     }
   ]
 }

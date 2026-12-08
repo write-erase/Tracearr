@@ -1,5 +1,19 @@
 # Tracearr Fork Information
 
+## December 8, 2026 — Connor's latest main merged: three 3.3.1 fixes
+
+This brings in Connor's latest `main` (up to `6fa3067ab`), three fixes he lists for 3.3.1. In
+History, a long IP address such as an IPv6 one no longer spills out of the IP column; it's cut off,
+with the full address on hover. Plays-over-time charts now drop to zero on days without plays,
+instead of drawing a line straight across them.
+
+Newsletters show album art square and uncropped, instead of cut to a movie poster shape. That
+setting is stored with each newsletter's saved posters, so it needs no database migration. He
+hasn't published 3.3.1 yet.
+
+The merge had no conflicts. The fork has its own changes in the stats query, the History table and
+the newsletter code, but in other parts of those files.
+
 ## December 8, 2026 — Release v3.3.0-r2
 
 Still on upstream 3.3.0, with Connor's later dependency updates. It carries every entry from
