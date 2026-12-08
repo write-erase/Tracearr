@@ -1,5 +1,28 @@
 # Tracearr Fork Information
 
+## December 8, 2026 — Release v3.3.0-r2
+
+Still on upstream 3.3.0, with Connor's later dependency updates. It carries every entry from
+December 3 to 7 below that came after r1:
+
+- The supervised image works on new installs again. It had paired TimescaleDB 2.28.3 with a newer
+  2.28.5 loader, so PostgreSQL couldn't create the extension (#92).
+- Channels DVR: the dashboard card shows straight away with a large imported library (#93). File
+  sizes are read again (#94), and imported movies and shows get their TMDB posters (#96).
+- Channels DVR: HDHomeRun signal readings no longer create a new user every few seconds (#91).
+  Users already created this way are not merged or removed.
+- Dispatcharr: any media server can name the Dispatcharr users it streams through, so those streams
+  aren't shown twice (#90). The account pill shows shared connections (#86), and anonymous
+  viewers are named from their app (#87). Lookups no longer fail on channels without a uuid (#84).
+- New alerts for Channels DVR tuner conflicts and full Dispatcharr M3U accounts (#85).
+- Connor's main through `676283985`: the music library null byte fix (#88) and dependency updates,
+  including Node 26.14 and @fastify/static 11 (#95).
+
+There are no new database migrations since r1, so going back to r1 needs no restore. Each change
+is covered by unit tests, and the Channels DVR changes from December 7 were also checked on a local
+build against our own server. The HDHomeRun fix was not tried on a running server, because this
+setup has no HDHomeRun. The README's pinned example is `3.3.0-r2`.
+
 ## December 7, 2026 — Channels DVR: posters for imported movies and shows
 
 Movies and shows imported into Channels DVR showed "No Image" in Tracearr, even though Channels DVR
