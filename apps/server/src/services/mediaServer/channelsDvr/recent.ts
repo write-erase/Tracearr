@@ -1,10 +1,15 @@
 /**
- * Recordings Channels DVR finished recently, from `GET /dvr/files`.
+ * Recordings Channels DVR finished recently.
  *
- * `/dvr/files` lists every file in the DVR library: recordings and imported files alike. A
- * recording has a `JobID` (the job that made it); an import has an `ImportPath` instead.
- * Finished jobs leave `GET /dvr/jobs` straight away, so the file is the only record left, and a
- * recording that failed before writing anything doesn't show here at all.
+ * Which files to look at comes from the library's recordings-only lists,
+ * `GET /api/v1/episodes?source=recordings` and `GET /api/v1/movies?source=recordings`. They leave
+ * out imported files, so they stay small however large the library grows. The full file list,
+ * `GET /dvr/files`, includes every import and can grow past what Node can read in one go.
+ *
+ * Each recent file is then read on its own from `GET /dvr/files/<id>`, which gives the same
+ * entry the full list has. A recording has a `JobID` (the job that made it); an import has an
+ * `ImportPath` instead. Finished jobs leave `GET /dvr/jobs` straight away, so the file is the
+ * only record left, and a recording that failed before writing anything doesn't show here at all.
  *
  * A file's flags say how the recording went: `Corrupted` (the stream dropped and Channels
  * reconnected, leaving a gap), `Cancelled` (stopped before the airing ended, by hand or by a
@@ -54,6 +59,29 @@ function episodeNumbers(airing: Record<string, unknown>): [number | null, number
   const episode = num(airing.EpisodeNumber);
   if (season === null || episode === null || season >= 1900) return [null, null];
   return [season, episode];
+}
+
+/**
+ * Ids of the recordings that started after `sinceSec`, newest first, at most `limit`, from the
+ * recordings-only library lists. Their `created_at` is epoch milliseconds.
+ */
+export function recordingIdsSince(lists: unknown[], sinceSec: number, limit: number): string[] {
+  const started = new Map<string, number>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Record<string, unknown>;
+      const id = str(item.id);
+      const createdMs = num(item.created_at);
+      if (!id || createdMs === null || createdMs / 1000 < sinceSec) continue;
+      started.set(id, Math.max(started.get(id) ?? 0, createdMs));
+    }
+  }
+  return [...started]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([id]) => id);
 }
 
 /**

@@ -119,6 +119,20 @@ const LINEUP_VARS = [
   'lineup.renamed',
   'lineup.moved',
 ] as const;
+/** Upcoming Channels DVR recordings that need more tuners than their source has (fork). */
+const CONFLICT_VARS = [
+  ...SERVER_VARS,
+  'conflict.summary',
+  'conflict.sources',
+  'conflict.recordings',
+] as const;
+/** A Dispatcharr M3U account with every provider connection taken (fork). */
+const PROVIDER_VARS = [
+  ...SERVER_VARS,
+  'provider.name',
+  'provider.inUse',
+  'provider.limit',
+] as const;
 
 /** What a trigger is about, and what the list filters on. */
 export const TRIGGER_GROUPS = [
@@ -211,6 +225,8 @@ export const TRIGGERS = {
   'dvr.disk_low': { context: 'server', group: 'servers', variables: DISK_VARS },
   'dvr.disk_ok': { context: 'server', group: 'servers', variables: DISK_VARS },
   'dvr.lineup_changed': { context: 'server', group: 'servers', variables: LINEUP_VARS },
+  'dvr.tuner_conflict': { context: 'server', group: 'servers', variables: CONFLICT_VARS },
+  'dispatcharr.provider_full': { context: 'server', group: 'servers', variables: PROVIDER_VARS },
   'newsletter.sent': { context: 'install', group: 'notifications', variables: NEWSLETTER_VARS },
   'newsletter.failed': { context: 'install', group: 'notifications', variables: NEWSLETTER_VARS },
 } as const satisfies Record<
@@ -249,6 +265,8 @@ export const TRIGGER_INTRODUCED_IN: Partial<Record<TriggerType, string>> = {
   'dvr.disk_low': '3.1.7',
   'dvr.disk_ok': '3.1.7',
   'dvr.lineup_changed': '3.1.7',
+  'dvr.tuner_conflict': '3.3.0',
+  'dispatcharr.provider_full': '3.3.0',
 };
 export const TRIGGER_TYPES = Object.keys(TRIGGERS) as TriggerType[];
 

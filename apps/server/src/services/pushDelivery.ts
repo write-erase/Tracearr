@@ -71,6 +71,8 @@ const TRIGGER_PREFERENCE = {
   'dvr.disk_low': null,
   'dvr.disk_ok': null,
   'dvr.lineup_changed': null,
+  'dvr.tuner_conflict': null,
+  'dispatcharr.provider_full': null,
 } as const satisfies Record<TriggerType, PushEventPreference | null>;
 
 type EventPreference = Exclude<PushEventPreference, 'onViolationDetected'>;

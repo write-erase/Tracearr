@@ -10,6 +10,7 @@ import {
   Bell,
   CircleDot,
   Clock,
+  Gauge,
   Globe,
   HardDrive,
   Library,
@@ -91,6 +92,8 @@ const TRIGGER_ICONS: Partial<Record<TriggerType, LucideIcon>> = {
   'dvr.disk_low': HardDrive,
   'dvr.disk_ok': HardDrive,
   'dvr.lineup_changed': ListOrdered,
+  'dvr.tuner_conflict': CircleDot,
+  'dispatcharr.provider_full': Gauge,
 };
 
 function iconForTrigger(type: TriggerType): LucideIcon {

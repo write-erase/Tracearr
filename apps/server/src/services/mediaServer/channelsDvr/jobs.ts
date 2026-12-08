@@ -6,6 +6,7 @@
  * `GET /devices` lists the tuner sources, how many tuners each has and the channels on each.
  */
 import type { ChannelsDvrActivityEntry } from './parser.js';
+import type { DvrSourceConflict } from '../../notifications/events.js';
 
 export interface ChannelsDvrJob {
   /** "1794427200-ch1": the id DELETE /dvr/jobs/<id> takes */
@@ -222,6 +223,39 @@ export function findTunerConflicts(
     }
   }
   return conflicts;
+}
+
+/**
+ * The recordings in a tuner conflict, per source, for the conflict alert (fork): every conflicting
+ * job that hasn't ended, soonest first, with the most that overlap at once on the source.
+ */
+export function groupTunerConflicts(
+  jobs: ChannelsDvrJob[],
+  conflicts: Map<string, TunerConflict>,
+  nowSec: number
+): DvrSourceConflict[] {
+  const bySource = new Map<string, DvrSourceConflict>();
+  const conflicting = jobs
+    .filter((job) => conflicts.has(job.id) && job.endSec > nowSec)
+    .sort((a, b) => a.startSec - b.startSec || a.id.localeCompare(b.id));
+  for (const job of conflicting) {
+    const conflict = conflicts.get(job.id);
+    if (!conflict) continue;
+    const group = bySource.getOrInsertComputed(conflict.source, () => ({
+      source: conflict.source,
+      tuners: conflict.tuners,
+      overlapping: 0,
+      recordings: [],
+    }));
+    group.overlapping = Math.max(group.overlapping, conflict.overlapping);
+    group.recordings.push({
+      jobId: job.id,
+      title: job.title,
+      channel: job.channels[0] ?? null,
+      startsAt: new Date(job.startSec * 1000).toISOString(),
+    });
+  }
+  return [...bySource.values()];
 }
 
 /**

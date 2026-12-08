@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../utils/http.js', () => ({ fetchJson: vi.fn(), fetchText: vi.fn() }));
+vi.mock('../../../utils/http.js', () => ({
+  fetchJson: vi.fn(),
+  fetchRaw: vi.fn(),
+  fetchText: vi.fn(),
+}));
 
-import { fetchJson } from '../../../utils/http.js';
+import { fetchJson, fetchRaw } from '../../../utils/http.js';
 import { ChannelsDvrClient } from '../channelsDvr/client.js';
 import { mapEpisode, mapMovie, mapShow } from '../channelsDvr/library.js';
 import type { IMediaServerClient } from '../types.js';
@@ -117,7 +121,15 @@ describe('Channels DVR library mapping', () => {
 describe('Channels DVR library client', () => {
   beforeEach(() => {
     vi.mocked(fetchJson).mockReset();
+    vi.mocked(fetchRaw).mockReset().mockRejectedValue(new Error('HTTP 404'));
   });
+
+  /** `GET /dvr/files` answered as a real response body, the way the client reads it. */
+  const fileList = (files: unknown[]) =>
+    vi.mocked(fetchRaw).mockImplementation((async (url: string) => {
+      if (url.endsWith('/dvr/files')) return new Response(JSON.stringify(files));
+      throw new Error('HTTP 404');
+    }) as never);
 
   it('reports fixed TV, movie and video libraries', async () => {
     const libraries = await client().getLibraries();
@@ -149,13 +161,31 @@ describe('Channels DVR library client', () => {
     vi.mocked(fetchJson).mockImplementation((async (url: string) => {
       if (url.endsWith('/api/v1/shows')) return [SHOW];
       if (url.endsWith('/api/v1/episodes')) return [EPISODE, { ...EPISODE, id: '587' }];
-      if (url.endsWith('/dvr/files')) return [{ ID: '586', FileSize: 548242169 }];
       return [];
     }) as never);
+    fileList([{ ID: '586', FileSize: 548242169, Airing: { Title: 'The Addams Family' } }]);
 
     const { items } = await client().getLibraryLeaves('tv');
     expect(items.find((i) => i.ratingKey === '586')?.fileSize).toBe(548242169);
     expect(items.find((i) => i.ratingKey === '587')?.fileSize).toBeUndefined();
+  });
+
+  it("uses a TMDB poster from an imported movie's metadata instead of its preview frame", () => {
+    const poster = 'https://image.tmdb.org/t/p/w780/dXEtICgk28bDJbhrQObIfwtSgjv.jpg';
+    expect(
+      mapMovie(BASE, { id: '4487', title: '1000 Miles From Christmas', image_url: poster })
+        ?.thumbPath
+    ).toBe(poster);
+  });
+
+  it('adds file sizes to movies', async () => {
+    const movie = { id: '900', title: 'Some Movie', created_at: 1786444588000 };
+    vi.mocked(fetchJson).mockImplementation((async (url: string) =>
+      url.endsWith('/api/v1/movies') ? [movie] : []) as never);
+    fileList([{ ID: 900, FileSize: 1234567890 }]);
+
+    const { items } = await client().getLibraryItems('movies');
+    expect(items[0]?.fileSize).toBe(1234567890);
   });
 
   it('still lists episodes when /dvr/files fails', async () => {
@@ -168,6 +198,24 @@ describe('Channels DVR library client', () => {
     const { items } = await client().getLibraryLeaves('tv');
     expect(items).toHaveLength(1);
     expect(items[0]?.fileSize).toBeUndefined();
+  });
+
+  it('reads /dvr/files once while a sync pages through the library', async () => {
+    vi.mocked(fetchJson).mockImplementation((async (url: string) => {
+      if (url.endsWith('/api/v1/shows')) return [SHOW];
+      if (url.endsWith('/api/v1/episodes')) return [EPISODE, { ...EPISODE, id: '587' }];
+      return [];
+    }) as never);
+    fileList([{ ID: '586', FileSize: 548242169 }]);
+
+    const c = client();
+    const pages = await Promise.all([
+      c.getLibraryLeaves('tv', { offset: 0, limit: 1 }),
+      c.getLibraryLeaves('tv', { offset: 1, limit: 1 }),
+    ]);
+    await c.getLibraryLeaves('tv', { offset: 0, limit: 1 });
+    expect(pages[0].items[0]?.fileSize).toBe(548242169);
+    expect(fetchRaw).toHaveBeenCalledTimes(1);
   });
 
   it('lists no changes since a date, since every sync is a full scan that catches deletions', async () => {

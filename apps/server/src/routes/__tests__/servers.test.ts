@@ -2713,13 +2713,33 @@ describe('Server Routes', () => {
       });
     });
 
-    it('is only for Channels DVR servers', async () => {
+    it('saves several users for an Emby server, as one comma-separated value (fork)', async () => {
       app = await buildTestApp(ownerUser);
-      mockDbSelectLimit([mockServer]);
+      const emby = { ...mockServer, type: 'emby' as const, dispatcharrUser: null };
+      mockDbSelectLimit([emby]);
+      const update = mockDbUpdateReturning([{ ...emby, dispatcharrUser: 'emby-live,emby-vod' }]);
 
       const response = await app.inject({
         method: 'PATCH',
-        url: `/servers/${mockServer.id}`,
+        url: `/servers/${emby.id}`,
+        payload: { dispatcharrUser: ' emby-live , emby-vod,emby-live ' },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(update.set).toHaveBeenCalledWith({
+        dispatcharrUser: 'emby-live,emby-vod',
+        updatedAt: expect.any(Date),
+      });
+    });
+
+    it('is only for servers that can get streams from Dispatcharr', async () => {
+      app = await buildTestApp(ownerUser);
+      const dispatcharr = { ...mockServer, type: 'dispatcharr' as const };
+      mockDbSelectLimit([dispatcharr]);
+
+      const response = await app.inject({
+        method: 'PATCH',
+        url: `/servers/${dispatcharr.id}`,
         payload: { dispatcharrUser: 'moms-house' },
       });
 

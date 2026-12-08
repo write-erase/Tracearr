@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DispatcharrClient } from '../dispatcharr/client.js';
 import {
+  agentAppName,
   buildStreams,
   countProfileConnections,
   dispatcharrLogoPath,
@@ -267,7 +268,7 @@ describe('DispatcharrClient.getOverview', () => {
         jsonResponse({
           channels: [
             {
-              channel_id: 'uuid-espn',
+              channel_id: '3e5f0a2c-7b1d-4c9e-a6f8-0d2b4e6a8c10',
               m3u_profile_id: 11,
               started_at: 1795000000,
               clients: [
@@ -285,7 +286,7 @@ describe('DispatcharrClient.getOverview', () => {
           { id: 9, username: 'Anonymous' },
         ]),
       '/api/channels/channels/by-uuids/': () =>
-        jsonResponse([{ uuid: 'uuid-espn', name: 'ESPN', logo_id: 42 }]),
+        jsonResponse([{ uuid: '3e5f0a2c-7b1d-4c9e-a6f8-0d2b4e6a8c10', name: 'ESPN', logo_id: 42 }]),
       '/proxy/vod/stats/': () => jsonResponse({ vod_connections: [] }),
       '/proxy/stats/': () => jsonResponse({ catchup: { timeshift_sessions: [] } }),
     });
@@ -299,7 +300,7 @@ describe('DispatcharrClient.getOverview', () => {
     const { streams } = await client.getOverview();
     expect(streams).toEqual([
       {
-        key: 'live:uuid-espn',
+        key: 'live:3e5f0a2c-7b1d-4c9e-a6f8-0d2b4e6a8c10',
         kind: 'live',
         title: 'ESPN',
         logoPath: '/api/channels/logos/42/cache/',
@@ -332,6 +333,32 @@ describe('DispatcharrClient.getOverview', () => {
     const client = new DispatcharrClient({ url: 'http://dispatcharr:9191', token: 'api-key' });
 
     await expect(client.getOverview()).rejects.toThrow();
+  });
+  it('counts the provider connections for the account full alert the way the card does (fork)', async () => {
+    mockDispatcharr();
+    const client = new DispatcharrClient({ url: 'http://dispatcharr:9191', token: 'api-key' });
+
+    const [overview, usage] = [await client.getOverview(), await client.getProviderUsage()];
+    expect(usage).toEqual(overview.providers);
+    expect(usage[0]).toMatchObject({ id: 1, inUse: 2, maxStreams: 2 });
+  });
+
+  it('gives the alert no count when the live streams cannot be read (fork)', async () => {
+    mockDispatcharr({ '/proxy/ts/status': () => new Response('down', { status: 500 }) });
+    const client = new DispatcharrClient({ url: 'http://dispatcharr:9191', token: 'api-key' });
+
+    await expect(client.getProviderUsage()).rejects.toThrow();
+  });
+
+  it('still counts the live streams when VOD and catch-up cannot be read (fork)', async () => {
+    mockDispatcharr({
+      '/proxy/vod/stats/': () => new Response('down', { status: 500 }),
+      '/proxy/stats/': () => new Response('down', { status: 500 }),
+    });
+    const client = new DispatcharrClient({ url: 'http://dispatcharr:9191', token: 'api-key' });
+
+    const usage = await client.getProviderUsage();
+    expect(usage[0]?.inUse).not.toBeNull();
   });
 });
 
@@ -453,7 +480,7 @@ describe('buildStreams', () => {
       undefined,
       { ...context(), userById: new Map([['9', user('9', 'Anonymous')]]) }
     );
-    expect(row?.viewers).toEqual(['Channels DVR', 'Anonymous']);
+    expect(row?.viewers).toEqual(['Channels DVR', 'VLC']);
 
     const [named] = buildStreams(
       [{ channel_id: 'uuid-a', clients: [{ user_id: '9', user_agent: 'Channels DVR' }] }],
@@ -472,6 +499,39 @@ describe('buildStreams', () => {
       context()
     );
     expect(row?.viewers).toEqual(['Dispatcharr DVR']);
+  });
+
+  it('names any other Anonymous client from the app its user agent names (fork)', () => {
+    const [row] = buildStreams(
+      [
+        {
+          channel_id: 'uuid-a',
+          clients: [
+            // AerioTV's whole user agent, as Dispatcharr reports it
+            { user_id: '0', user_agent: 'AerioTV' },
+            { user_id: '0', user_agent: 'TiviMate/5.1.6 (Android 12)' },
+            { user_id: '0', user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
+            { user_id: '0', user_agent: 'Lavf/61.7.100' },
+            { user_id: '0', user_agent: '' },
+          ],
+        },
+      ],
+      undefined,
+      undefined,
+      context()
+    );
+    // Anonymous only for the client whose user agent says nothing
+    expect(row?.viewers).toEqual(['AerioTV', 'TiviMate', 'Web browser', 'FFmpeg', 'Anonymous']);
+  });
+
+  it('reads the app from a user agent, or nothing when it names none (fork)', () => {
+    expect(agentAppName('AerioTV')).toBe('AerioTV');
+    expect(agentAppName('AerioTV/1.2.0 CFNetwork/1568 Darwin/24.0.0')).toBe('AerioTV');
+    expect(agentAppName('okhttp/4.12.0')).toBe('okhttp');
+    expect(agentAppName('  ')).toBeNull();
+    expect(agentAppName('Unknown')).toBeNull();
+    expect(agentAppName('-')).toBeNull();
+    expect(agentAppName('1.0')).toBeNull();
   });
 
   it('keeps a real user named whatever their user agent', () => {

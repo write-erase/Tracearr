@@ -129,7 +129,10 @@ export function edgeKeyOf(event: ContextEvaluatingEvent, node: TriggerNode | nul
     case 'dvr.disk_low':
     case 'dvr.disk_ok':
     case 'dvr.lineup_changed':
+    case 'dvr.tuner_conflict':
       return event.at.toISOString();
+    case 'dispatcharr.provider_full':
+      return `${String(event.provider.id)}@${event.at.toISOString()}`;
     case 'plugin.update_available':
     case 'server.update_available':
       return event.latestVersion;
@@ -329,6 +332,8 @@ const SERVER_TRIGGERS = [
   'dvr.disk_low',
   'dvr.disk_ok',
   'dvr.lineup_changed',
+  'dvr.tuner_conflict',
+  'dispatcharr.provider_full',
 ] as const;
 
 const INSTALL_TRIGGERS = [

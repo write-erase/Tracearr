@@ -954,6 +954,12 @@ export {
 // Session constants
 export { MEDIA_TYPES, DEFAULT_STREAM_DETAILS } from './types.js';
 export { SERVER_CAPABILITIES, supportsMediaLibrary } from './serverCapabilities.js';
+export {
+  DISPATCHARR_RELAY_SERVER_TYPES,
+  canHaveDispatcharrRelayUsers,
+  joinDispatcharrUsers,
+  splitDispatcharrUsers,
+} from './dispatcharrRelayUsers.js';
 
 // Map constants
 export { LOCATION_LIST_PEOPLE } from './types.js';

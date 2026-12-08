@@ -50,8 +50,8 @@ const {
 
 // Channels DVR relay hiding reads the servers table; these tests don't configure any.
 vi.mock('../../../services/channelsDvrRelays.js', () => ({
-  getChannelsDvrRelayUsers: vi.fn().mockResolvedValue(new Set<string>()),
-  withoutChannelsDvrRelays: <T>(sessions: T[]) => sessions,
+  getRelayUsers: vi.fn().mockResolvedValue({ channelsDvr: new Set(), mediaServers: new Set() }),
+  withoutRelaySessions: <T>(sessions: T[]) => sessions,
 }));
 
 vi.mock('../../../services/leaderLease.js', () => ({

@@ -1,4 +1,4 @@
-import { fetchJson, fetchText } from '../../../utils/http.js';
+import { fetchJson, fetchRaw, fetchText } from '../../../utils/http.js';
 import { calculateProgress } from '../shared/parserUtils.js';
 import { applyPauseState } from './playbackState.js';
 import { readDeviceStatuses } from './deviceStatus.js';
@@ -38,6 +38,7 @@ import {
   parseDvrJobStatuses,
   parseJobs,
   findTunerConflicts,
+  groupTunerConflicts,
   parseTunerSources,
   parseTunerTotal,
   upcomingJobs,
@@ -49,8 +50,15 @@ import {
 import type { ChannelsDvrActivityEntry } from './parser.js';
 import { parseLineups, type LineupSource } from './lineup.js';
 import { groupLiveStreams } from './streams.js';
-import { recentRecordings, type RecentRecording, type RecentRecordingIssue } from './recent.js';
+import {
+  recentRecordings,
+  recordingIdsSince,
+  type RecentRecording,
+  type RecentRecordingIssue,
+} from './recent.js';
 import { runChannelsDvrCheck } from './check.js';
+import { readFileSizes } from './fileSizes.js';
+import type { DvrSourceConflict } from '../../notifications/events.js';
 import { isDockerGatewayAddress, type ChannelsDvrCheck } from '@tracearr/shared';
 
 /** The job list changes rarely; the dashboard asks every 10 s. Shared across client instances. */
@@ -63,16 +71,25 @@ const tunersCache = new Map<
   { total: number | null; sources: TunerSource[]; names: Map<string, string>; expiresAt: number }
 >();
 /**
- * `GET /dvr/files` lists the whole DVR library, imports included, so the dashboard's Recently
- * Recorded list reads it at most once a minute per server.
+ * The dashboard's Recently Recorded list is refreshed at most once a minute per server, in the
+ * background, so the DVR panel never waits on it. After a failed refresh the last list is kept
+ * and the next try waits two minutes.
  */
 const RECENT_CACHE_TTL_MS = 60 * 1000;
+const RECENT_RETRY_MS = 2 * 60 * 1000;
+/** With no list yet, the panel waits this long for the first one before showing without it. */
+const RECENT_WAIT_TIMEOUT_MS = 1500;
 const recentCache = new Map<string, { data: RecentRecording[]; expiresAt: number }>();
+const recentRefresh = new Map<string, Promise<RecentRecording[]>>();
+/** Each recent file as Channels last described it, kept for when a single lookup fails. */
+const recentFiles = new Map<string, Map<string, unknown>>();
 /** Tests share a fake clock and a base URL; let them start each case with empty caches. */
 export function clearChannelsDvrScheduleCaches(): void {
   jobsCache.clear();
   tunersCache.clear();
   recentCache.clear();
+  recentRefresh.clear();
+  recentFiles.clear();
 }
 /** How far ahead the dashboard's Coming Up list looks, and how many it shows. */
 const UPCOMING_WINDOW_SEC = 24 * 60 * 60;
@@ -80,6 +97,14 @@ const UPCOMING_LIMIT = 10;
 /** How far back Recently Recorded looks, and the most it sends. */
 const RECENT_WINDOW_SEC = 24 * 60 * 60;
 const RECENT_LIMIT = 25;
+/**
+ * The library lists give when a recording started, not when it ended, so files that started up
+ * to 12 hours before the window are read too. At most this many files are read per refresh,
+ * this many at a time.
+ */
+const RECENT_LOOKBACK_SEC = RECENT_WINDOW_SEC + 12 * 60 * 60;
+const RECENT_LOOKUP_LIMIT = 100;
+const RECENT_LOOKUP_CONCURRENCY = 5;
 
 /**
  * Channels DVR client (sessions and library).
@@ -231,6 +256,8 @@ export class ChannelsDvrClient implements IMediaServerClient {
     string,
     { data: Record<string, unknown>[]; expiresAt: number }
   >();
+  private fileSizesCache: { data: Map<string, number>; expiresAt: number } | null = null;
+  private fileSizesRefresh: Promise<Map<string, number>> | null = null;
   /** Channels client app remote-control API (runs on each playback device) */
   private static readonly CLIENT_API_PORT = 57000;
   private static readonly CLIENT_PROBE_TIMEOUT_MS = 2000;
@@ -826,6 +853,16 @@ export class ChannelsDvrClient implements IMediaServerClient {
   }
 
   /**
+   * Upcoming and running recordings that need more tuners than their source has, per source
+   * (fork), for the tuner conflict alert. The same check as Coming Up's conflict tag.
+   */
+  async getTunerConflicts(): Promise<DvrSourceConflict[]> {
+    const [jobs, tuners] = await Promise.all([this.getJobs(), this.getTuners()]);
+    const nowSec = Date.now() / 1000;
+    return groupTunerConflicts(jobs, findTunerConflicts(jobs, tuners.sources, nowSec), nowSec);
+  }
+
+  /**
    * Recordings the DVR is making right now. These are not viewing sessions and never
    * enter the session pipeline; the dashboard shows them in their own panel.
    */
@@ -938,18 +975,93 @@ export class ChannelsDvrClient implements IMediaServerClient {
     return { recordings, upcoming, tuners, disk: parseDisk(status), recent, streams };
   }
 
-  /** Recordings finished in the last day (`GET /dvr/files`), newest first. */
+  /**
+   * Recordings finished in the last day, newest first. Serves the last list straight away and
+   * refreshes it in the background once it's a minute old. With no list yet, waits briefly for
+   * the first one.
+   */
   private async getRecentRecordings(): Promise<RecentRecording[]> {
-    const cached = recentCache.get(this.baseUrl);
+    const baseUrl = this.baseUrl;
+    const cached = recentCache.get(baseUrl);
     if (cached && cached.expiresAt > Date.now()) return cached.data;
-    const data = await fetchJson<unknown>(`${this.baseUrl}/dvr/files`, {
-      headers: { Accept: 'application/json' },
-      service: 'channels-dvr',
-      timeout: 30000,
-    });
-    const recent = recentRecordings(data, Date.now() / 1000, RECENT_WINDOW_SEC);
-    recentCache.set(this.baseUrl, { data: recent, expiresAt: Date.now() + RECENT_CACHE_TTL_MS });
-    return recent;
+
+    let refresh = recentRefresh.get(baseUrl);
+    if (!refresh) {
+      refresh = this.loadRecentRecordings()
+        .then(
+          (data) => {
+            recentCache.set(baseUrl, { data, expiresAt: Date.now() + RECENT_CACHE_TTL_MS });
+            return data;
+          },
+          () => {
+            // Keep the last list and wait before asking again, so a busy or unreachable
+            // Channels DVR isn't asked on every dashboard poll.
+            const data = recentCache.get(baseUrl)?.data ?? [];
+            recentCache.set(baseUrl, { data, expiresAt: Date.now() + RECENT_RETRY_MS });
+            return data;
+          }
+        )
+        .finally(() => {
+          recentRefresh.delete(baseUrl);
+        });
+      recentRefresh.set(baseUrl, refresh);
+    }
+    if (cached) return cached.data;
+
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        refresh,
+        new Promise<RecentRecording[]>((resolve) => {
+          timeout = setTimeout(() => resolve([]), RECENT_WAIT_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  }
+
+  /**
+   * Read the recordings-only library lists for the files that started recently, then read each
+   * of those files on its own. Throws if either list can't be read.
+   */
+  private async loadRecentRecordings(): Promise<RecentRecording[]> {
+    const baseUrl = this.baseUrl;
+    const lists = await Promise.all(
+      ['episodes', 'movies'].map((kind) =>
+        fetchJson<unknown>(`${baseUrl}/api/v1/${kind}?source=recordings`, {
+          headers: { Accept: 'application/json' },
+          service: 'channels-dvr',
+          timeout: 30000,
+        })
+      )
+    );
+    const ids = recordingIdsSince(
+      lists,
+      Date.now() / 1000 - RECENT_LOOKBACK_SEC,
+      RECENT_LOOKUP_LIMIT
+    );
+
+    const known = recentFiles.get(baseUrl) ?? new Map<string, unknown>();
+    const files = new Map<string, unknown>();
+    for (let i = 0; i < ids.length; i += RECENT_LOOKUP_CONCURRENCY) {
+      await Promise.all(
+        ids.slice(i, i + RECENT_LOOKUP_CONCURRENCY).map(async (id) => {
+          try {
+            const file = await fetchJson<unknown>(
+              `${baseUrl}/dvr/files/${encodeURIComponent(id)}`,
+              { headers: { Accept: 'application/json' }, service: 'channels-dvr', timeout: 10000 }
+            );
+            if (file && typeof file === 'object' && !Array.isArray(file)) files.set(id, file);
+          } catch {
+            // Fall back to how the file looked last time; it's read again next refresh.
+            if (known.has(id)) files.set(id, known.get(id));
+          }
+        })
+      );
+    }
+    recentFiles.set(baseUrl, files);
+    return recentRecordings([...files.values()], Date.now() / 1000, RECENT_WINDOW_SEC);
   }
 
   /**
@@ -1169,27 +1281,39 @@ export class ChannelsDvrClient implements IMediaServerClient {
   }
 
   /**
-   * File sizes keyed by DVR file id, from `GET /dvr/files` (one request for every file).
-   * The /api/v1 library lists carry no size. Best effort: on failure sizes stay unknown.
+   * File sizes keyed by DVR file id, from `GET /dvr/files` (one request for every file). The
+   * /api/v1 library lists carry no size. The list is read in pieces as it downloads, since with
+   * large imports it can be too big to read as one string (see fileSizes.ts). Read once per sync
+   * like the library lists, and shared by the requests that need it at the same time. Best
+   * effort: on failure sizes stay unknown.
    */
   private async getFileSizes(): Promise<Map<string, number>> {
-    const sizes = new Map<string, number>();
-    try {
-      for (const file of await this.getLibraryList('/dvr/files')) {
-        const id = file.ID ?? file.id;
-        const size = file.FileSize ?? file.file_size;
-        if (
-          (typeof id === 'string' || typeof id === 'number') &&
-          typeof size === 'number' &&
-          size > 0
-        ) {
-          sizes.set(String(id), size);
-        }
-      }
-    } catch {
-      // Older servers or a failed request: leave sizes unknown rather than failing the sync.
+    if (this.fileSizesCache && this.fileSizesCache.expiresAt > Date.now()) {
+      return this.fileSizesCache.data;
     }
-    return sizes;
+    this.fileSizesRefresh ??= (async () => {
+      try {
+        const response = await fetchRaw(`${this.baseUrl}/dvr/files`, {
+          headers: { Accept: 'application/json' },
+          service: 'channels-dvr',
+          timeout: 60000,
+        });
+        const sizes = response.body
+          ? await readFileSizes(response.body)
+          : new Map<string, number>();
+        this.fileSizesCache = {
+          data: sizes,
+          expiresAt: Date.now() + ChannelsDvrClient.LIBRARY_LIST_TTL_MS,
+        };
+        return sizes;
+      } catch {
+        // Older servers or a failed request: leave sizes unknown rather than failing the sync.
+        return new Map<string, number>();
+      } finally {
+        this.fileSizesRefresh = null;
+      }
+    })();
+    return this.fileSizesRefresh;
   }
 
   private static withSizes(

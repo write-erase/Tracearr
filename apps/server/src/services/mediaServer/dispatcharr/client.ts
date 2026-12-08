@@ -67,6 +67,16 @@ const DEFAULT_ACCESS_TOKEN_TTL_MS = 5 * 60 * 1000;
 const OUTPUT_PROFILE_CACHE_TTL_MS = 60_000;
 const M3U_PROVIDER_CACHE_TTL_MS = 60_000;
 
+// Dispatcharr's by-uuids and current-programs lookups fail the whole request (HTTP 500) when
+// any id is not a UUID. A single stream previewed in Dispatcharr reports a 64-character stream
+// hash as its channel_id, so only UUIDs are sent; such a stream just goes without a logo or
+// program title (fork).
+const CHANNEL_UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+
+export function channelUuidsOnly(ids: string[]): string[] {
+  return [...new Set(ids.map((id) => id.trim()).filter((id) => CHANNEL_UUID.test(id)))];
+}
+
 interface DispatcharrM3uProviderCache {
   expiresAtMs: number;
   namesByProfileId: Map<number, string>;
@@ -128,6 +138,8 @@ export class DispatcharrClient implements IMediaServerClient {
   >();
   private static m3uProviderCache = new Map<string, DispatcharrM3uProviderCache>();
   private static m3uProviderRequestsInFlight = new Map<string, Promise<boolean>>();
+  /** Channel lookups that failed and were logged, per server (fork): logged once until one succeeds */
+  private static failedChannelLookups = new Set<string>();
   private observedM3uProviderRequest?: Promise<boolean>;
 
   private readonly baseUrl: string;
@@ -579,6 +591,27 @@ export class DispatcharrClient implements IMediaServerClient {
   }
 
   /**
+   * Each active M3U account's provider connections in use and its limit (fork), for the
+   * "account full" alert: the same count the dashboard card shows, from the accounts and the
+   * live, VOD and catch-up streams. Throws when the accounts or the live streams can't be read,
+   * since a count without the live streams would read low.
+   */
+  async getProviderUsage(): Promise<DispatcharrProviderUsage[]> {
+    const headers = await this.buildHeaders();
+    const [accounts, live, vod, catchup] = await Promise.all([
+      fetchJson<unknown>(`${this.baseUrl}/api/m3u/accounts/`, {
+        headers,
+        service: 'dispatcharr',
+        timeout: 10000,
+      }),
+      this.getStatusSnapshot(),
+      this.getVodStatsSnapshot().catch(() => undefined),
+      this.getCatchupStatsSnapshot().catch(() => undefined),
+    ]);
+    return parseProviders(accounts, countProfileConnections(live, vod, catchup));
+  }
+
+  /**
    * The dashboard card (fork): active M3U accounts with their refresh state and provider
    * connections in use, active guide sources, and Streaming Now. Throws when the accounts can't
    * be read.
@@ -712,7 +745,7 @@ export class DispatcharrClient implements IMediaServerClient {
   private async getChannelInfoByUuid(
     uuids: string[]
   ): Promise<Map<string, { name?: string; logoPath?: string }>> {
-    const ids = [...new Set(uuids.map((id) => id.trim()).filter(Boolean))];
+    const ids = channelUuidsOnly(uuids);
     const info = new Map<string, { name?: string; logoPath?: string }>();
     if (ids.length === 0) return info;
     try {
@@ -730,8 +763,10 @@ export class DispatcharrClient implements IMediaServerClient {
         const logoPath = dispatcharrLogoPath(record.logo_id) ?? undefined;
         info.set(uuid, { ...(name ? { name } : {}), ...(logoPath ? { logoPath } : {}) });
       }
-    } catch {
+      this.channelLookupSucceeded('channel names');
+    } catch (error) {
       // Names and logos are extras; the rows still show
+      this.channelLookupFailed('channel names', error);
     }
     return info;
   }
@@ -957,7 +992,7 @@ export class DispatcharrClient implements IMediaServerClient {
   }
 
   async getLogoPathByChannelId(channelIds: string[]): Promise<Map<string, string>> {
-    const uniqIds = [...new Set(channelIds.map((id) => id.trim()).filter(Boolean))];
+    const uniqIds = channelUuidsOnly(channelIds);
     if (uniqIds.length === 0) return new Map();
 
     try {
@@ -983,14 +1018,16 @@ export class DispatcharrClient implements IMediaServerClient {
           `${this.baseUrl}/api/channels/logos/${encodeURIComponent(logoId)}/cache/`
         );
       }
+      this.channelLookupSucceeded('channel logos');
       return logoPathByChannelId;
-    } catch {
+    } catch (error) {
+      this.channelLookupFailed('channel logos', error);
       return new Map();
     }
   }
 
   async getCurrentProgramByChannelId(channelIds: string[]): Promise<Map<string, string>> {
-    const uniqIds = [...new Set(channelIds.map((id) => id.trim()).filter(Boolean))];
+    const uniqIds = channelUuidsOnly(channelIds);
     if (uniqIds.length === 0) return new Map();
 
     try {
@@ -1013,10 +1050,30 @@ export class DispatcharrClient implements IMediaServerClient {
         if (!channelId || !title) continue;
         map.set(channelId, title);
       }
+      this.channelLookupSucceeded('current programs');
       return map;
-    } catch {
+    } catch (error) {
+      this.channelLookupFailed('current programs', error);
       return new Map();
     }
+  }
+
+  /**
+   * Log a failed channel lookup once per server (fork). These run on every poll, so a lookup
+   * that keeps failing is logged the first time only, and again after it has worked once.
+   */
+  private channelLookupFailed(lookup: string, error: unknown): void {
+    const key = `${this.baseUrl}|${lookup}`;
+    if (DispatcharrClient.failedChannelLookups.has(key)) return;
+    DispatcharrClient.failedChannelLookups.add(key);
+    console.warn(
+      `Failed to fetch Dispatcharr ${lookup} from ${this.baseUrl}; streams show without them`,
+      error
+    );
+  }
+
+  private channelLookupSucceeded(lookup: string): void {
+    DispatcharrClient.failedChannelLookups.delete(`${this.baseUrl}|${lookup}`);
   }
 
   private async getResolvedOutputProfilesForChannels(

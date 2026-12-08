@@ -154,7 +154,10 @@ const IPV4_ANYWHERE = /\b(\d{1,3}(?:\.\d{1,3}){3})\b/;
 const WATCHING_PREFIX = /^\s*watching\b\s*/i;
 // Daily shows number seasons by year (S2026E1111).
 const SXXEYY = /\bS(\d{1,4})E(\d{1,5})\b/i;
-const STATS_TAIL = /:\s*buf=.*$/i;
+// The stats differ by source: M3U sources start at "buf=", an HDHomeRun's at its signal
+// ("strength=61% quality=100% symbol=100% rate=6.8Mb/sec buf=0% drop=0%"). Any trailing run of
+// name=value pairs after a colon is stats, never part of the client's name (fork).
+const STATS_TAIL = /:\s*(?:[a-z][\w.-]*=\S*\s*)+$/i;
 /** Elapsed-time suffix on recording lines: "at 40s", "at 4m15s", "at 1h2m3s". */
 const ELAPSED_SUFFIX = /\s+at\s+((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)\s*$/i;
 
@@ -310,7 +313,8 @@ export function parseWatchActivity(entry: ChannelsDvrActivityEntry): ParsedWatch
   let ipAddress = keyInfo.ipAddress;
   let positionSec: number | undefined;
 
-  // Live lines end with player stats: ": buf=0% drop=0% timeouts=0 ..."
+  // Live lines end with player stats: ": buf=0% drop=0% timeouts=0 ...", or for an HDHomeRun
+  // ": strength=61% quality=100% ... buf=0% drop=0%"
   body = body.replace(STATS_TAIL, '').trim();
 
   // The client is whatever follows the LAST " from " (or " on "), so titles that

@@ -15,10 +15,7 @@ describe('Channels DVR artwork paths', () => {
 
   it('routes ebyl.tmsimg.com guide artwork through the Channels DVR image proxy', () => {
     expect(
-      channelsDvrArtworkPath(
-        BASE,
-        'https://ebyl.tmsimg.com/assets/p31385280_b_h9_aa.jpg'
-      )
+      channelsDvrArtworkPath(BASE, 'https://ebyl.tmsimg.com/assets/p31385280_b_h9_aa.jpg')
     ).toBe('/tmsimg/assets/p31385280_b_h9_aa.jpg');
   });
 
@@ -26,18 +23,26 @@ describe('Channels DVR artwork paths', () => {
     expect(channelsDvrArtworkPath(BASE, '/dvr/uploads/125/content')).toBe(
       '/dvr/uploads/125/content'
     );
-    expect(
-      channelsDvrArtworkPath(BASE, 'http://channels.local:8089/dvr/uploads/125/content')
-    ).toBe('/dvr/uploads/125/content');
+    expect(channelsDvrArtworkPath(BASE, 'http://channels.local:8089/dvr/uploads/125/content')).toBe(
+      '/dvr/uploads/125/content'
+    );
+  });
+
+  it("keeps a TMDB poster from an imported file's metadata", () => {
+    const poster = 'https://image.tmdb.org/t/p/w780/dXEtICgk28bDJbhrQObIfwtSgjv.jpg';
+    expect(channelsDvrArtworkPath(BASE, poster)).toBe(poster);
   });
 
   it.each([
     'https://evil.example/poster.jpg',
+    'http://image.tmdb.org/t/p/w780/poster.jpg',
+    'https://image.tmdb.org.evil.example/t/p/w780/poster.jpg',
+    'https://image.tmdb.org/t/p/w780/poster.jpg?redirect=http://127.0.0.1',
+    'https://image.tmdb.org/3/configuration',
     'http://tmsimg.fancybits.co/assets/poster.jpg',
     '/dvr/settings',
-  ])(
-    'rejects unsupported artwork URL %s',
-    (value) => expect(channelsDvrArtworkPath(BASE, value)).toBeNull()
+  ])('rejects unsupported artwork URL %s', (value) =>
+    expect(channelsDvrArtworkPath(BASE, value)).toBeNull()
   );
 
   it('accepts only numeric library item IDs', () => {
@@ -45,4 +50,3 @@ describe('Channels DVR artwork paths', () => {
     expect(isChannelsDvrItemId('../4880')).toBe(false);
   });
 });
-

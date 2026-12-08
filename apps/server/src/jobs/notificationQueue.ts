@@ -244,7 +244,15 @@ function dedupeKey(
     }
     case 'dvr_alert': {
       // Per kind and recording: a failure and a disk warning on one server are separate sends.
-      const subject = event.payload.jobId ?? String(event.payload.thresholdPercent ?? '');
+      // Two M3U accounts filling at one check are two sends, and so are two tuner conflict
+      // checks inside one window (fork).
+      const subject =
+        event.payload.jobId ??
+        (event.payload.provider ? `provider-${String(event.payload.provider.id)}` : null) ??
+        (event.payload.conflicts
+          ? `conflict-${event.payload.conflicts.flatMap((c) => c.recordings.map((r) => r.jobId)).join('+')}`
+          : null) ??
+        String(event.payload.thresholdPercent ?? '');
       tail = `${event.type}-${event.payload.serverId}-${event.payload.kind}-${subject}-${automation}${bucket}`;
       break;
     }

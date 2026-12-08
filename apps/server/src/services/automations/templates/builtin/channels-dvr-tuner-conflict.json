@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "slug": "channels-dvr-tuner-conflict",
+  "name": "Channels DVR tuner conflict ahead",
+  "description": "Tell a destination when upcoming Channels DVR recordings overlap on more tuners than their source has, so one of them would miss.",
+  "group": "server_health",
+  "kind": "notification",
+  "minServerVersion": "3.3.0",
+  "inputs": [
+    {
+      "key": "server",
+      "kind": "server",
+      "label": "Channels DVR server",
+      "required": false
+    },
+    {
+      "key": "to",
+      "kind": "destinations",
+      "label": "Send to",
+      "required": true
+    }
+  ],
+  "definition": {
+    "kind": "notification",
+    "triggers": [
+      {
+        "id": "5c1d7a0e-2b4f-4c8e-9d3a-000000002311",
+        "type": "dvr.tuner_conflict",
+        "enabled": true
+      }
+    ],
+    "conditions": {
+      "groups": []
+    },
+    "actions": {
+      "actions": [
+        {
+          "id": "5c1d7a0e-2b4f-4c8e-9d3a-000000002399",
+          "type": "send",
+          "enabled": true,
+          "to": {
+            "$input": "to"
+          }
+        }
+      ]
+    },
+    "scope": {
+      "serverId": {
+        "$input": "server"
+      }
+    }
+  },
+  "fingerprint": "b6c1d5cb119c4a7d6dc4813f4804e1290f01fcdfac8102a92330cf6046de518c"
+}

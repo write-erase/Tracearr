@@ -31,9 +31,10 @@ function labelOf(user: DispatcharrUserOption): string {
 }
 
 /**
- * A Channels DVR server's "Dispatcharr user": a searchable list of Dispatcharr's XC users (saved
- * as the XC sign-in name, the one in the M3U link). Typing narrows the list; a name it doesn't
- * have can still be saved with "Use …".
+ * A server's "Dispatcharr users": a searchable list of Dispatcharr's XC users (each saved as the
+ * XC sign-in name, the one in the M3U link). Picking a user adds it, picking it again removes it,
+ * and None clears them all (fork: several users, for a server that signs in as more than one).
+ * Typing narrows the list; a name it doesn't have can still be added with "Use …".
  */
 export function DispatcharrUserField({
   id,
@@ -41,8 +42,8 @@ export function DispatcharrUserField({
   onChange,
 }: {
   id: string;
-  value: string;
-  onChange: (value: string) => void;
+  value: string[];
+  onChange: (value: string[]) => void;
 }) {
   const { t } = useTranslation(['settings']);
   const { data: users = [] } = useDispatcharrUsers(true);
@@ -50,9 +51,14 @@ export function DispatcharrUserField({
   const [search, setSearch] = useState('');
 
   // A name saved before the list showed sign-in names may be the display name; it still matches.
-  const selected = users.find(
-    (user) => sameName(user.login, value) || sameName(user.displayName, value)
-  );
+  const userFor = (name: string) =>
+    users.find((user) => sameName(user.login, name) || sameName(user.displayName, name));
+  const isChosen = (user: DispatcharrUserOption) =>
+    value.some((name) => sameName(user.login, name) || sameName(user.displayName, name));
+  const shown = value.map((name) => {
+    const user = userFor(name);
+    return user ? labelOf(user) : name;
+  });
 
   const byServer = useMemo(() => {
     const groups = new Map<string, DispatcharrUserOption[]>();
@@ -68,8 +74,27 @@ export function DispatcharrUserField({
     (user) => sameName(user.login, typed) || sameName(user.displayName, typed)
   );
 
-  const choose = (next: string) => {
-    onChange(next);
+  // Picking toggles a name; the list stays open so several can be picked in a row.
+  const toggle = (name: string) => {
+    const user = userFor(name);
+    const chosen = value.some(
+      (saved) =>
+        sameName(saved, name) ||
+        (user ? sameName(saved, user.login) || sameName(saved, user.displayName) : false)
+    );
+    onChange(
+      chosen
+        ? value.filter(
+            (saved) =>
+              !sameName(saved, name) &&
+              !(user && (sameName(saved, user.login) || sameName(saved, user.displayName)))
+          )
+        : [...value, name]
+    );
+    setSearch('');
+  };
+  const clear = () => {
+    onChange([]);
     setOpen(false);
     setSearch('');
   };
@@ -91,10 +116,8 @@ export function DispatcharrUserField({
           aria-controls={`${id}-list`}
           className={cn(selectTriggerClasses, 'w-full')}
         >
-          <span className={cn('truncate', !value.trim() && 'text-muted-foreground')}>
-            {selected
-              ? labelOf(selected)
-              : value.trim() || t('servers.dispatcharrUser.placeholder')}
+          <span className={cn('truncate', value.length === 0 && 'text-muted-foreground')}>
+            {value.length > 0 ? shown.join(', ') : t('servers.dispatcharrUser.placeholder')}
           </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </button>
@@ -108,9 +131,9 @@ export function DispatcharrUserField({
           />
           <CommandList id={`${id}-list`}>
             <CommandGroup>
-              <CommandItem value="__none__" keywords={['none']} onSelect={() => choose('')}>
+              <CommandItem value="__none__" keywords={['none']} onSelect={clear}>
                 <span className="flex-1">{t('servers.dispatcharrUser.none')}</span>
-                {!value.trim() && <CheckIcon className="size-4 shrink-0" />}
+                {value.length === 0 && <CheckIcon className="size-4 shrink-0" />}
               </CommandItem>
             </CommandGroup>
             {byServer.map(([serverName, serverUsers]) => (
@@ -120,10 +143,10 @@ export function DispatcharrUserField({
                     key={`${user.serverId}:${user.login}`}
                     value={`${user.serverId}:${user.login}`}
                     keywords={[user.login, user.displayName]}
-                    onSelect={() => choose(user.login)}
+                    onSelect={() => toggle(user.login)}
                   >
                     <span className="flex-1 truncate">{labelOf(user)}</span>
-                    {selected === user && <CheckIcon className="size-4 shrink-0" />}
+                    {isChosen(user) && <CheckIcon className="size-4 shrink-0" />}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -137,7 +160,7 @@ export function DispatcharrUserField({
               <>
                 <CommandSeparator alwaysRender />
                 <CommandGroup forceMount>
-                  <CommandItem value="__use_typed__" forceMount onSelect={() => choose(typed)}>
+                  <CommandItem value="__use_typed__" forceMount onSelect={() => toggle(typed)}>
                     {t('servers.dispatcharrUser.useTyped', { name: typed })}
                   </CommandItem>
                 </CommandGroup>

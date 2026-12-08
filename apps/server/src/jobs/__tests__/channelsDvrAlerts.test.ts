@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  conflictsDue,
   diskCrossings,
   lineupDue,
   looksMissed,
+  pickNewConflicts,
   recordingChanges,
   type ServerAlertState,
 } from '../channelsDvrAlerts.js';
+import type { DvrSourceConflict } from '../../services/notifications/events.js';
 import type { ChannelsDvrJobStatus } from '../../services/mediaServer/channelsDvr/jobs.js';
 
 const fresh = (): ServerAlertState => ({
@@ -18,6 +21,7 @@ const fresh = (): ServerAlertState => ({
   missedJobs: new Set(),
   diskLevels: new Map(),
   lineupCheckedAt: 0,
+  conflictsCheckedAt: 0,
 });
 
 const job = (overrides: Partial<ChannelsDvrJobStatus> = {}): ChannelsDvrJobStatus => ({
@@ -356,5 +360,64 @@ describe('recordings starting and finishing', () => {
     const state = fresh();
     expect(check(state, [job()], [ID], DURING)).toEqual(QUIET);
     expect(check(state, [job()], [ID], DURING + 60_000)).toEqual(QUIET);
+  });
+});
+
+describe('tuner conflicts (fork)', () => {
+  // Fri Dec 4, 2026, 23:00 UTC; the recordings start an hour later.
+  const NOW = Date.parse('2026-12-04T23:00:00.000Z');
+  const conflict = (
+    jobIds: string[],
+    startsAt = '2026-12-05T00:00:00.000Z'
+  ): DvrSourceConflict => ({
+    source: 'HDHomeRun',
+    tuners: 2,
+    overlapping: jobIds.length,
+    recordings: jobIds.map((jobId) => ({ jobId, title: jobId, channel: '4', startsAt })),
+  });
+
+  it('reports a source the first time its recordings conflict', () => {
+    const conflicts = [conflict(['a', 'b', 'c'])];
+    const { fresh: found, ids } = pickNewConflicts(new Set(), conflicts, NOW);
+    expect(found).toEqual(conflicts);
+    expect(ids).toEqual(['a', 'b', 'c']);
+  });
+
+  it('stays quiet while the same recordings are in conflict', () => {
+    const { fresh: found } = pickNewConflicts(
+      new Set(['a', 'b', 'c']),
+      [conflict(['a', 'b', 'c'])],
+      NOW
+    );
+    expect(found).toEqual([]);
+  });
+
+  it('reports the source again, with every recording, when one more joins the conflict', () => {
+    const conflicts = [conflict(['a', 'b', 'c', 'd'])];
+    const { fresh: found } = pickNewConflicts(new Set(['a', 'b', 'c']), conflicts, NOW);
+    expect(found).toEqual(conflicts);
+  });
+
+  it('forgets recordings whose conflict cleared, so a conflict that comes back is new', () => {
+    const cleared = pickNewConflicts(new Set(['a', 'b', 'c']), [], NOW);
+    expect(cleared.ids).toEqual([]);
+    const back = pickNewConflicts(new Set(cleared.ids), [conflict(['a', 'b', 'c'])], NOW);
+    expect(back.fresh).toHaveLength(1);
+  });
+
+  it("doesn't report a conflict whose new recordings have already started", () => {
+    const started = conflict(['a', 'b', 'c'], '2026-12-04T22:30:00.000Z');
+    const { fresh: found, ids } = pickNewConflicts(new Set(), [started], NOW);
+    expect(found).toEqual([]);
+    // Remembered all the same, so it isn't reported once the next one starts either.
+    expect(ids).toEqual(['a', 'b', 'c']);
+  });
+
+  it('checks every 5 minutes, and on the first check after a start', () => {
+    const state = fresh();
+    expect(conflictsDue(state, NOW)).toBe(true);
+    state.conflictsCheckedAt = NOW;
+    expect(conflictsDue(state, NOW + 4 * 60_000)).toBe(false);
+    expect(conflictsDue(state, NOW + 5 * 60_000)).toBe(true);
   });
 });

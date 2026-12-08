@@ -397,13 +397,18 @@ export async function seedCore(client: Client): Promise<void> {
   await refreshLibraryStatsDaily(client);
 }
 
-const REFRESH_ATTEMPTS = 20;
+const REFRESH_ATTEMPTS = 120;
 const REFRESH_RETRY_MS = 500;
 
+/** Postgres' code for a relation that does not exist */
+const UNDEFINED_TABLE = '42P01';
+
 /**
- * Timescale refuses a refresh while another refresh of the same aggregate runs, such as its own
- * refresh policy or the server's on start. That one is refreshing it anyway, so this waits and
- * asks again until its own refresh goes through.
+ * The server creates library_stats_daily on start, after it begins listening, and Playwright runs
+ * this seed as soon as the port answers. So the aggregate may not exist yet, or may be between
+ * the drop and the create of a rebuild. Timescale also refuses a refresh while another refresh of
+ * the same aggregate runs, such as its own refresh policy or the server's on start. Either way
+ * this waits and asks again, for up to a minute, until its own refresh goes through.
  */
 async function refreshLibraryStatsDaily(client: Client): Promise<void> {
   for (let attempt = 1; ; attempt++) {
@@ -414,7 +419,9 @@ async function refreshLibraryStatsDaily(client: Client): Promise<void> {
       return;
     } catch (error) {
       const concurrent = error instanceof Error && error.message.includes('concurrent refresh');
-      if (!concurrent || attempt >= REFRESH_ATTEMPTS) throw error;
+      const notCreatedYet =
+        error instanceof Error && (error as Error & { code?: string }).code === UNDEFINED_TABLE;
+      if ((!concurrent && !notCreatedYet) || attempt >= REFRESH_ATTEMPTS) throw error;
       await new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_MS));
     }
   }

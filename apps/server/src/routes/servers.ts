@@ -17,6 +17,7 @@ import {
   assertNever,
   type ServerConnectionStatus,
   type ServerDownReason,
+  canHaveDispatcharrRelayUsers,
 } from '@tracearr/shared';
 import { db } from '../db/client.js';
 import { servers, plexAccounts, serverUsers, users } from '../db/schema.js';
@@ -36,7 +37,7 @@ import {
 } from '../services/mediaServer/index.js';
 import { readServerFacts } from '../services/mediaServer/byServerType.js';
 import { getServerLiveStats, getServerResourceStats } from '../services/serverLiveStats.js';
-import { clearChannelsDvrRelayUsers } from '../services/channelsDvrRelays.js';
+import { clearRelayUsers } from '../services/channelsDvrRelays.js';
 import {
   connectedServerConflict,
   createServer,
@@ -397,8 +398,8 @@ export const serverRoutes: FastifyPluginAsync = async (app) => {
     if (newUpdateTrack !== undefined && server.type !== 'channels_dvr') {
       return reply.badRequest('Only Channels DVR servers have an update track');
     }
-    if (newDispatcharrUser !== undefined && server.type !== 'channels_dvr') {
-      return reply.badRequest('Only Channels DVR servers have a Dispatcharr user');
+    if (newDispatcharrUser !== undefined && !canHaveDispatcharrRelayUsers(server.type)) {
+      return reply.badRequest('A Dispatcharr server has no Dispatcharr users of its own to hide');
     }
     const profile = SERVER_PROFILES[server.type];
     if (newAllowMemberLogin === true && profile.memberSignIn === 'unavailable') {
@@ -564,7 +565,7 @@ export const serverRoutes: FastifyPluginAsync = async (app) => {
       );
     }
 
-    if (newDispatcharrUser !== undefined) clearChannelsDvrRelayUsers();
+    if (newDispatcharrUser !== undefined) clearRelayUsers();
     await publishServersChanged();
 
     if (connectorConfigChanged) {

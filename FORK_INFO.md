@@ -1,5 +1,268 @@
 # Tracearr Fork Information
 
+## December 8, 2026 — Release v3.3.0-r2
+
+Still on upstream 3.3.0, with Connor's later dependency updates. It carries every entry from
+December 3 to 7 below that came after r1:
+
+- The supervised image works on new installs again. It had paired TimescaleDB 2.28.3 with a newer
+  2.28.5 loader, so PostgreSQL couldn't create the extension (#92).
+- Channels DVR: the dashboard card shows straight away with a large imported library (#93). File
+  sizes are read again (#94), and imported movies and shows get their TMDB posters (#96).
+- Channels DVR: HDHomeRun signal readings no longer create a new user every few seconds (#91).
+  Users already created this way are not merged or removed.
+- Dispatcharr: any media server can name the Dispatcharr users it streams through, so those streams
+  aren't shown twice (#90). The account pill shows shared connections (#86), and anonymous
+  viewers are named from their app (#87). Lookups no longer fail on channels without a uuid (#84).
+- New alerts for Channels DVR tuner conflicts and full Dispatcharr M3U accounts (#85).
+- Connor's main through `676283985`: the music library null byte fix (#88) and dependency updates,
+  including Node 26.14 and @fastify/static 11 (#95).
+
+There are no new database migrations since r1, so going back to r1 needs no restore. Each change
+is covered by unit tests, and the Channels DVR changes from December 7 were also checked on a local
+build against our own server. The HDHomeRun fix was not tried on a running server, because this
+setup has no HDHomeRun. The README's pinned example is `3.3.0-r2`.
+
+## December 7, 2026 — Channels DVR: posters for imported movies and shows
+
+Movies and shows imported into Channels DVR showed "No Image" in Tracearr, even though Channels DVR
+showed their posters. For imported files, Channels DVR takes the poster from the file's metadata,
+which points at TMDB's image server. Tracearr only accepted posters from Channels DVR itself or its
+guide artwork, so it rejected these and used a frame from the video file instead.
+
+An imported file is often only a small link to a stream, a `.strm` file, with no video to take a
+frame from. Channels DVR answers those requests with a redirect, so no picture came back. Scrolling
+through thousands of these also ran into Tracearr's limit on image requests.
+
+Tracearr now accepts TMDB posters for Channels DVR, using the same narrow rule the fork already uses
+for Dispatcharr's VOD posters. Only `https://image.tmdb.org` is allowed, only with TMDB's usual image
+paths, and the request carries no login details. Posters appear after the next library sync.
+
+This is covered by unit tests, including addresses made to look like TMDB's, which are still
+refused. On a local build, imported movies on our Channels DVR server showed their posters after a
+library sync.
+
+## December 7, 2026 — Connor's latest main merged: dependency updates
+
+This brings in Connor's latest `main` (up to `676283985`). It has no new features or bug fixes,
+only updates from his automatic dependency bot. Node goes to 26.14 and pnpm to 12.26, and
+better-auth, tiptap, Tailscale and Redis move to newer versions. The pinned base Docker images and
+the Redis and Mailpit images used in testing are also updated.
+
+Two of the updates are new major versions. The first is @fastify/static 11, which sends the web
+app's files. Its only breaking change is that files whose names start with a dot now return "not
+found", and the web app has no such files. The second is jest-dom 8, which is only used in web tests.
+
+The only conflicts were in files this fork deleted: three of Connor's GitHub workflows and the Helm
+chart values. They stay deleted. The fork's TimescaleDB loader pin is kept in both Dockerfiles,
+alongside Connor's newer Redis and Tailscale versions.
+
+## December 7, 2026 — Channels DVR: library file sizes read again with a large library
+
+Tracearr gets the size of each Channels DVR movie and episode from Channels DVR's full file list,
+because the library lists don't include sizes. That full list includes every imported file, and
+after a large import on our server it reached about 600 MB. That is more than Node can read as one
+piece of text, so the library sync most likely stopped getting any sizes.
+
+The sync didn't fail when this happened. It kept going without sizes, so Channels DVR movies and
+episodes would have shown no size, and Channels DVR storage would have looked empty or too small.
+The failed download also cost about 6 seconds on every sync.
+
+Tracearr now reads the full file list in pieces as it downloads. It cuts out one file's entry at a
+time, keeps only that file's id and size, and drops the rest, so memory use stays small however long
+the list gets. A sync that asks for sizes several times shares one download.
+
+This is covered by unit tests, including text split at every possible point. On a local build
+against our Channels DVR server, it read sizes for 15,150 files in under 10 seconds. After a sync, a
+recording Channels DVR made showed 1.1 GB, matching its file. Imported movies that are `.strm` links
+correctly show close to nothing, because the link file is only about 95 bytes.
+
+## December 7, 2026 — Channels DVR card: shows straight away again with a large library
+
+After a large movie import, the Channels DVR card on the dashboard took 7 to 8 seconds to appear,
+while the Dispatcharr card appeared at once. The card waited for its Recently Recorded list, which
+was built from Channels DVR's full file list. That list includes every imported file, and after the
+import it was about 600 MB and took about 6 seconds to download.
+
+That is also larger than the biggest piece of text Node can read at once, so Tracearr most likely
+could not read the list at all. The card waited the full 6 seconds on every load and then showed
+Recently Recorded empty. A failed read was not saved, so the next load tried again.
+
+Recently Recorded now starts from Channels DVR's recordings-only lists of episodes and movies, which
+leave out imported files and stay small. Each recording from about the last day and a half is then
+read on its own, which takes milliseconds and gives exactly the details the row showed before. The
+rows look the same, including "3 min of 30 min" on a recording that stopped early.
+
+The card also no longer waits for this list. It shows the last list it had and refreshes it in the
+background once it's a minute old. If Channels DVR doesn't answer, the last list stays and Tracearr
+waits two minutes before asking again. The library page's file sizes still come from the full file
+list and are not changed here.
+
+This is covered by unit tests. On the affected server, a single file was read in 13 ms and the
+recordings-only episode list was about 1 KB, against about 600 MB for the full file list.
+
+## December 7, 2026 — TimescaleDB loader pinned in the database images
+
+Someone using the supervised image reported that TimescaleDB would not load. The error said the
+image could install version 2.28.3, but PostgreSQL was asking for 2.28.5. The supervised image
+and the separate TimescaleDB image both pin TimescaleDB to 2.28.3, the last line that supports
+PostgreSQL 15.
+
+TimescaleDB comes in two packages: the extension itself and a small "loader" that tells
+PostgreSQL which version to use. The Dockerfiles pinned only the extension, and the extension asks
+for a loader of at least its own version, so every new build installed the newest loader instead.
+Once Timescale published a newer 2.28 loader, a freshly built image paired it with the 2.28.3
+extension files. On a new install, PostgreSQL then could not create the extension at all.
+
+Both Dockerfiles now pin the loader to the same version as the extension, so the two always match.
+They share one version setting, so a future bump moves both together. This is a bug in Connor's
+Dockerfiles as well; the fork fixes it in its own images without waiting for him.
+
+The published `supervised-3.3.0-r1` image was checked and has loader 2.28.5 with extension 2.28.3,
+which matches the report. A local build of the TimescaleDB image with this change installed both
+packages at 2.28.3. The supervised image installs the same two packages the same way, but it was not
+built locally.
+
+## December 6, 2026 — Channels DVR: HDHomeRun signal stats no longer create new users
+
+When someone watched live TV from an HDHomeRun tuner through Channels DVR, Tracearr created a new
+user every few seconds. One person reported about 1,800 users this way (issue #89). Channels DVR
+reports each viewer as a line such as "Watching ch4.1 from Living Room TV", and Tracearr uses the
+device name at the end, "Living Room TV", as that viewer's user.
+
+Channels DVR also adds the stream's statistics to the end of that line. Tracearr already removed
+them, but only when they started with "buf=", which is how they start for M3U sources such as
+Dispatcharr. For an HDHomeRun they start with the signal readings instead, for example "strength=61%
+quality=100% symbol=100% rate=6.8Mb/sec buf=0% drop=0%". Those readings stayed attached to the
+device name, and because they change constantly, every change looked like a new device.
+
+Tracearr now removes the statistics however they start, so the device keeps one name while the
+signal changes. The same fix applies to recordings, the Streaming Now card and the Channels DVR
+alerts, because they read these lines the same way. Users that were already created this way are
+not merged or removed; new viewing goes to the one correctly named user.
+
+This is covered by unit tests that use real HDHomeRun lines. It has not been tried on a running
+server, because this setup has no HDHomeRun.
+
+## December 6, 2026 — Every media server can name its Dispatcharr users
+
+A server that gets channels or VOD from Dispatcharr shows each viewer twice: once as its own
+session, and again as a Dispatcharr stream under the Dispatcharr user it signs in as. Channels DVR
+servers already had a "Dispatcharr user" setting to hide that second copy. Plex, Jellyfin, Emby,
+tofa and Silo servers now have it too (every server type but Dispatcharr itself), and every server can name several users, for one that signs in as more
+than one (live TV and VOD under different logins, say).
+
+The users are hidden from Now Playing and history, so watch stats count each viewer once. For
+Channels DVR, only streams with Channels DVR's own user agent are hidden, as before. For the other
+types, every stream from those users is hidden whatever its user agent, since Emby
+sends VLC's for live TV, FFmpeg's when transcoding and none for direct VOD. So the setting's hint
+asks for users only that server uses; the Dispatcharr card still shows their streams, since they
+still use provider connections.
+
+The setting is stored as before, in the server's `dispatcharr_user` column, now holding the names
+comma-separated (Dispatcharr sign-in names can't contain a comma). No migration: a saved single
+name reads as a list of one. In the edit dialog, picking a user adds it, picking it again removes
+it, and None clears them all. Asked for by bruor, who runs Emby servers behind Dispatcharr through
+Fencerr with one Dispatcharr user per Emby server.
+
+Covered by unit and component tests; not yet seen on a running server.
+
+Also fixed: a shared-package test still expected 29 automation triggers. The tuner conflict and M3U
+account full alerts (December 4) made it 31, and that test wasn't run then because CI doesn't run
+the shared package's tests.
+
+## December 5, 2026 — Connor's latest main merged: music library null byte fix
+
+This brings in Connor's latest `main` (up to `33379680`). His one code change fixes music library
+syncing: a sync used to fail when an artist or album name contained a hidden "null" character,
+and that character is now stripped before the item is saved. The rest is six automatic updates to
+the lockfile, which move some dependencies to newer patch versions. He has written release notes
+for 3.3.1 but hasn't published that release yet.
+
+The merge had no conflicts. The dependency update included a newer version of the linter, which
+added a check that flagged one spot in our Dispatcharr code. That code was waiting on the login
+headers in the middle of starting several requests at once; it now gets the headers first, then
+starts the requests. It behaves the same, and lint is back to its usual 281 warnings.
+
+## December 4, 2026 — Dispatcharr card: Anonymous viewers named from their user agent
+
+A Streaming Now viewer chip shows "Anonymous" only as the last resort. A client with no
+Dispatcharr user is named from its user agent: "Channels DVR" or "Dispatcharr DVR" as before,
+else the app the agent names, its first word: "AerioTV" (its whole user agent), "VLC" from
+"VLC/3.0.20 LibVLC/3.0.20", "TiviMate" from "TiviMate/5.1.6 (Android 12)". A browser's agent ("Mozilla/5.0 …") shows as "Web browser" and FFmpeg's
+(`Lavf/…`) as "FFmpeg". Only a client with no user agent, or one naming nothing ("Unknown"),
+shows as Anonymous. Real users keep their names, and a user Dispatcharr no longer lists still
+shows by IP address. Now Playing and history are unchanged.
+
+Covered by unit tests. AerioTV's user agent is the one it sends (just "AerioTV"); the others
+are their apps' usual formats, not read from a running server.
+
+## December 4, 2026 — Dispatcharr card: shared connections on the account pill
+
+The Dispatcharr card's connections pill adds the shared channels while there are any, the way the
+Channels DVR tuner pill does: "Primary: 3 of 5 connections · 2 shared". Dispatcharr serves every
+viewer of a live channel from the one provider connection it already has open, so a shared channel
+is a live Streaming Now row with more than one viewer chip (Channels DVR, Anonymous and the
+Dispatcharr DVR included) from that M3U account. VOD rows are one per viewer and catch-up one per
+stream, so neither counts. The hover text adds that everyone on the same channel shares one
+connection. With the connections unknown, no shared count shows. Rows are matched to their
+account by name (`providerName`), the same name the pill shows.
+
+Covered by component tests, and seen working on a running server on December 4.
+
+## December 4, 2026 — Tuner conflict and M3U account full alerts
+
+Two new automation triggers, with a built-in template each, off until someone makes an
+automation from it. Both send the `dvr_alert` notification type, with kinds `tuner_conflict` and
+`provider_full`, so every destination already renders them.
+
+**`dvr.tuner_conflict`** (Channels DVR). The same check as Coming Up's amber "Tuner conflict" tag
+(`findTunerConflicts`), now also as an alert. `jobs/channelsDvrAlerts.ts` checks every 5 minutes,
+only while an automation listens (`serverListens`), using `GET /api/v1/jobs` and the 5-minute
+cached `GET /devices`. A source is reported when a recording that hasn't started yet joins a
+conflict on it, listing every recording in conflict there, soonest first: "HDHomeRun on Den DVR
+has 2 tuners, and 3 recordings overlap: News 9 at 6 (ch 2, Fri, Dec 4, 6:00 PM CST), …". Times
+use the server's `TZ` and name the zone. The ids reported are kept in Redis
+(`CHANNELS_DVR_CONFLICTS`), so a restart doesn't repeat them; a conflict that clears and comes back
+is reported again. With no automation listening the record is dropped, so an alert turned on later
+reports conflicts already there. Live viewers also take tuners but can't be known ahead, so only
+recordings count. Variables: `conflict.summary|sources|recordings`. Template
+`channels-dvr-tuner-conflict`.
+
+**`dispatcharr.provider_full`** (Dispatcharr). A new monitor, `jobs/dispatcharrAlerts.ts`, checks
+every minute on the leader while an automation listens. `getProviderUsage()` counts connections
+the way the dashboard card does (accounts, live, VOD and catch-up streams); without the live
+streams it throws rather than read low. An account is full when its connections in use reach its
+limit; accounts with no limit are left out. It's reported again only after it has had a free
+connection and 30 minutes have passed, so a stream stopping and starting at the limit doesn't send
+alert after alert. State is in memory: a restart while an account is full reports it once more.
+Variables: `provider.name|inUse|limit`. Template `dispatcharr-provider-full`.
+
+Both triggers are marked as introduced in 3.3.0. Unit tests cover the conflict grouping, which
+conflicts are new, the full/free/repeat rules, the client count matching the card's, and the
+wording. Not yet run on a running server.
+
+## December 3, 2026 — E2E seed waits for library_stats_daily to exist
+
+Shard 3 of the E2E run failed on "relation library_stats_daily does not exist". The server
+creates that aggregate on start, after it begins listening, and Playwright seeds the database as
+soon as the port answers, so the seed can get there first. The seed's refresh now also waits
+when the aggregate doesn't exist yet, as it already did for a concurrent refresh (#79), and waits
+up to a minute rather than ten seconds. The other two shards passed in the same run.
+
+## December 3, 2026 — Dispatcharr: only channel uuids sent to channel lookups
+
+Reported upstream as d4rk-4lchemy/Tracearr#24. A single stream previewed in Dispatcharr reports a
+64-character stream hash as its `channel_id`, where channels report a uuid. Tracearr sent those
+ids on to `by-uuids` and `current-programs`, which reject the whole request when any id is not a
+uuid, so while a preview played every live channel lost its logo and programme title. The
+fork-only lookup for Streaming Now's channel names and logos had the same gap.
+
+All three now send only uuids, so a previewed stream shows without a logo or title and the
+channels around it keep theirs. A lookup that fails is now logged once per server until it works
+again, where before it failed silently. Unit tests cover a uuid sent beside a stream hash; it has
+not been reproduced on a running server.
+
 ## November 28, 2026 — Release v3.3.0-r1
 
 On upstream 3.3.0 (`68e71568`), Connor's release. It carries every entry from November 26 to 28
