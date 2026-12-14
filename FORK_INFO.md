@@ -1,5 +1,58 @@
 # Tracearr Fork Information
 
+## December 14, 2026 — Release v3.3.1-r1
+
+Built on Connor's 3.3.1, released today. His `v3.3.1` tag adds only a Helm chart version bump on
+top of `715023f68`, which #100 already merged, and the fork has no Helm chart. It carries the two
+December 8 and 14 entries below that came after r2:
+
+- History: a long IP address, such as an IPv6 one, no longer spills out of the IP column (#99).
+- Plays-over-time charts drop to zero on days without plays (#99).
+- Newsletters show album art square and uncropped (#99).
+- Dates keep their month and day names in the language Tracearr is set to (#100).
+- New Crowdin translations for Korean, Polish and Chinese (#100).
+- The Docker images move to Node 26.15, and neither the standard nor the supervised image ships
+  npm anymore (#100).
+
+There are no new database migrations since r2, so going back to r2 needs no restore. The
+supervised image was built locally without npm and with both TimescaleDB packages at 2.28.3. The
+README's pinned example is `3.3.1-r1`.
+
+## December 14, 2026 — Connor's latest main merged: 3.3.1 betas
+
+This brings in Connor's latest `main` (up to `715023f68`), which he has tagged as 3.3.1 beta 2.
+Dates now keep their month and day names in the language Tracearr is set to, for every date format.
+New translations from Crowdin, the service his volunteer translators use, cover Korean, Polish and
+Chinese.
+
+The Docker images move to Node 26.15 for its security fixes. The standard image also no longer
+ships npm, which was only used to install pnpm while building. This removes the old copies of tar,
+glob and minimatch that security scanners flagged. Connor made this change only in the standard
+image, so the fork makes the same change in the supervised image. Nothing in either image runs npm.
+The rest are dependency updates, including jsdom 31.1 for the web tests.
+
+His three workflow files and Helm chart values conflicted again and stay deleted. Two Korean
+translation files also conflicted, because his translators filled in text right next to entries
+the fork added with no translation yet. Both are kept: his Korean text and the fork's five
+entries. There are no database migrations.
+
+A local build of the supervised image finished without npm. pnpm 12.26.0 still worked, and both
+TimescaleDB packages were still at 2.28.3.
+
+## December 8, 2026 — Connor's latest main merged: three 3.3.1 fixes
+
+This brings in Connor's latest `main` (up to `6fa3067ab`), three fixes he lists for 3.3.1. In
+History, a long IP address such as an IPv6 one no longer spills out of the IP column; it's cut off,
+with the full address on hover. Plays-over-time charts now drop to zero on days without plays,
+instead of drawing a line straight across them.
+
+Newsletters show album art square and uncropped, instead of cut to a movie poster shape. That
+setting is stored with each newsletter's saved posters, so it needs no database migration. He
+hasn't published 3.3.1 yet.
+
+The merge had no conflicts. The fork has its own changes in the stats query, the History table and
+the newsletter code, but in other parts of those files.
+
 ## December 8, 2026 — Release v3.3.0-r2
 
 Still on upstream 3.3.0, with Connor's later dependency updates. It carries every entry from

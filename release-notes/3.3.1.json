@@ -1,11 +1,33 @@
 {
   "version": "3.3.1",
-  "date": "2026-12-05",
+  "date": "2026-12-14",
   "changes": [
+    {
+      "type": "security",
+      "text": "docker images move to Node 26.15.0 for its security fixes, and the main image no longer ships npm"
+    },
     {
       "type": "fix",
       "text": "music library sync no longer fails when an artist or album tag contains a null byte",
       "refs": ["#1520"]
+    },
+    {
+      "type": "fix",
+      "text": "plays over time charts drop to zero on days without plays instead of drawing across them"
+    },
+    {
+      "type": "fix",
+      "text": "newsletter album art shows square and uncropped instead of cut to a movie poster shape",
+      "refs": ["#1531"]
+    },
+    {
+      "type": "fix",
+      "text": "long IPv6 addresses stay inside the history IP column instead of running over the next columns"
+    },
+    {
+      "type": "fix",
+      "text": "date formats keep weekday and month names in your language, and the list offers every format your language has",
+      "refs": ["#1554"]
     }
   ]
 }
