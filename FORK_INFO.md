@@ -1,5 +1,26 @@
 # Tracearr Fork Information
 
+## December 14, 2026 — Connor's latest main merged: 3.3.1 betas
+
+This brings in Connor's latest `main` (up to `715023f68`), which he has tagged as 3.3.1 beta 2.
+Dates now keep their month and day names in the language Tracearr is set to, for every date format.
+New translations from Crowdin, the service his volunteer translators use, cover Korean, Polish and
+Chinese.
+
+The Docker images move to Node 26.15 for its security fixes. The standard image also no longer
+ships npm, which was only used to install pnpm while building. This removes the old copies of tar,
+glob and minimatch that security scanners flagged. Connor made this change only in the standard
+image, so the fork makes the same change in the supervised image. Nothing in either image runs npm.
+The rest are dependency updates, including jsdom 31.1 for the web tests.
+
+His three workflow files and Helm chart values conflicted again and stay deleted. Two Korean
+translation files also conflicted, because his translators filled in text right next to entries
+the fork added with no translation yet. Both are kept: his Korean text and the fork's five
+entries. There are no database migrations.
+
+A local build of the supervised image finished without npm. pnpm 12.26.0 still worked, and both
+TimescaleDB packages were still at 2.28.3.
+
 ## December 8, 2026 — Connor's latest main merged: three 3.3.1 fixes
 
 This brings in Connor's latest `main` (up to `6fa3067ab`), three fixes he lists for 3.3.1. In
