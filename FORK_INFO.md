@@ -1,5 +1,23 @@
 # Tracearr Fork Information
 
+## December 14, 2026 — Release v3.3.1-r1
+
+Built on Connor's 3.3.1, released today. His `v3.3.1` tag adds only a Helm chart version bump on
+top of `715023f68`, which #100 already merged, and the fork has no Helm chart. It carries the two
+December 8 and 14 entries below that came after r2:
+
+- History: a long IP address, such as an IPv6 one, no longer spills out of the IP column (#99).
+- Plays-over-time charts drop to zero on days without plays (#99).
+- Newsletters show album art square and uncropped (#99).
+- Dates keep their month and day names in the language Tracearr is set to (#100).
+- New Crowdin translations for Korean, Polish and Chinese (#100).
+- The Docker images move to Node 26.15, and neither the standard nor the supervised image ships
+  npm anymore (#100).
+
+There are no new database migrations since r2, so going back to r2 needs no restore. The
+supervised image was built locally without npm and with both TimescaleDB packages at 2.28.3. The
+README's pinned example is `3.3.1-r1`.
+
 ## December 14, 2026 — Connor's latest main merged: 3.3.1 betas
 
 This brings in Connor's latest `main` (up to `715023f68`), which he has tagged as 3.3.1 beta 2.
