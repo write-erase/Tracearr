@@ -31,7 +31,11 @@ import {
 import { syncServer } from '../services/sync.js';
 import { getPubSubService } from '../services/cache.js';
 import { isLiveServer, liveServers, type ServerRow } from '../services/liveServers.js';
-import { enqueueMaintenanceJob, maybeEnqueueMaintenanceJob } from './maintenanceQueue.js';
+import {
+  enqueueLibraryHistoryTrimIfNeeded,
+  enqueueMaintenanceJob,
+  maybeEnqueueMaintenanceJob,
+} from './maintenanceQueue.js';
 import {
   WORKER_DEFAULTS,
   addSingleton,
@@ -44,6 +48,7 @@ import { enqueueImagePrecache } from './imagePrecacheQueue.js';
 import { releaseHeldImport } from './importQueue.js';
 import { resolvePrecachePass } from './precachePassPolicy.js';
 import { validLibraryItemCondition } from '../utils/snapshotValidation.js';
+import { flooredLibraryDay } from '../utils/libraryDates.js';
 import { scheduleImageCacheSweep } from '../services/imageCacheSweep.js';
 
 // Job data interface
@@ -97,14 +102,15 @@ function isSchedulerJob(job: Pick<Job<LibrarySyncJobData>, 'repeatJobKey'>): boo
   return Boolean(job.repeatJobKey);
 }
 
-/**
- * Invalidate library-related caches after sync completes.
- * Uses pattern matching to clear all variants (per-server, per-library, with timezone, etc.)
- */
 // Shared namespace for every cache family below - keep in sync with the prefix list in invalidateLibraryCaches.
 const LIBRARY_CACHE_SCAN_PREFIX = `${getRedisPrefix()}tracearr:library:`;
 
-export async function invalidateLibraryCaches(serverId: string): Promise<void> {
+/**
+ * Invalidate library-related caches for every server; serverId only names the
+ * trigger in the log. Uses pattern matching to clear all variants
+ * (per-server, per-library, with timezone, etc.)
+ */
+export async function invalidateLibraryCaches(serverId?: string): Promise<void> {
   if (!redisClient) return;
 
   // Narrower than LIBRARY_CACHE_SCAN_PREFIX - sync state and precache watermarks also live there and must survive this sweep.
@@ -166,7 +172,9 @@ export async function invalidateLibraryCaches(serverId: string): Promise<void> {
 
   if (keys.length > 0) {
     await redisClient.del(...keys);
-    console.log(`[LibrarySync] Invalidated ${keys.length} cache keys for server ${serverId}`);
+    console.log(
+      `[LibrarySync] Invalidated ${keys.length} cache keys${serverId ? ` for server ${serverId}` : ''}`
+    );
   }
 }
 
@@ -391,10 +399,15 @@ export function startLibrarySyncWorker(): void {
       );
     });
     const now = Date.now();
-    if (now - lastBackfillCheck > BACKFILL_CHECK_COOLDOWN_MS) {
-      lastBackfillCheck = now;
-      void checkAndTriggerSnapshotBackfill();
-    }
+    const backfillCheckDue = now - lastBackfillCheck > BACKFILL_CHECK_COOLDOWN_MS;
+    if (backfillCheckDue) lastBackfillCheck = now;
+    // The boot attempt loses to any maintenance job already pending, so syncs ask
+    // again; asked first, the trim takes the single maintenance slot over a backfill
+    void enqueueLibraryHistoryTrimIfNeeded()
+      .catch((err: unknown) => {
+        console.warn('[LibrarySync] Library history trim check failed:', err);
+      })
+      .then(() => (backfillCheckDue ? checkAndTriggerSnapshotBackfill() : undefined));
     void stampVersionsBackfillComplete();
     void handOffImportedHistoryLink(job);
   });
@@ -524,7 +537,7 @@ async function checkAndTriggerSnapshotBackfill(): Promise<void> {
     const result = await db.execute(sql`
       SELECT
         s.name,
-        first_item.created_at::date::text AS earliest_item,
+        ${flooredLibraryDay(sql`first_item.created_at::date`)}::text AS earliest_item,
         agg.earliest_aggregate,
         agg.latest_aggregate
       FROM servers s
