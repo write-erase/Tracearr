@@ -74,6 +74,7 @@ vi.mock('../../services/cache.js', () => ({
 }));
 
 vi.mock('../maintenanceQueue.js', () => ({
+  enqueueLibraryHistoryTrimIfNeeded: vi.fn().mockResolvedValue(false),
   enqueueMaintenanceJob: vi.fn().mockResolvedValue(undefined),
   maybeEnqueueMaintenanceJob: vi.fn().mockResolvedValue(null),
 }));
@@ -140,7 +141,11 @@ import {
 import { syncServer } from '../../services/sync.js';
 import { getPubSubService } from '../../services/cache.js';
 import { enqueueImagePrecache } from '../imagePrecacheQueue.js';
-import { enqueueMaintenanceJob, maybeEnqueueMaintenanceJob } from '../maintenanceQueue.js';
+import {
+  enqueueLibraryHistoryTrimIfNeeded,
+  enqueueMaintenanceJob,
+  maybeEnqueueMaintenanceJob,
+} from '../maintenanceQueue.js';
 import { releaseHeldImport } from '../importQueue.js';
 import { resolvePrecachePass } from '../precachePassPolicy.js';
 import {
@@ -987,6 +992,68 @@ function handler(event: 'completed' | 'failed') {
   if (!registered) throw new Error(`no ${event} handler`);
   return registered[1] as (...args: unknown[]) => void;
 }
+
+describe('library sync worker - library history trim', () => {
+  // A day per test clears the backfill check's one-hour cooldown; kept before the
+  // 2099 clock a later describe relies on, since the cooldown stamp outlives a test
+  let clock = Date.UTC(2090, 0, 1);
+  const dialect = new PgDialect();
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    clock += 86_400_000;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(clock);
+    await shutdownLibrarySyncQueue();
+    initLibrarySyncQueue('redis://localhost:6379');
+    startLibrarySyncWorker();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function completeSync() {
+    handler('completed')({
+      id: 'job-1',
+      data: { serverId: 'srv-1', triggeredBy: 'scheduled' },
+      returnvalue: { success: true, results: [] },
+    });
+  }
+
+  function backfillCheckRan(): boolean {
+    return mockDbExecute.mock.calls.some(([query]) =>
+      dialect.sqlToQuery(query as SQL).sql.includes('library_stats_daily')
+    );
+  }
+
+  it('runs the backfill check only after the trim check settles', async () => {
+    let settle: (queued: boolean) => void = () => undefined;
+    vi.mocked(enqueueLibraryHistoryTrimIfNeeded).mockReturnValueOnce(
+      new Promise((resolve) => {
+        settle = resolve;
+      })
+    );
+
+    completeSync();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(enqueueLibraryHistoryTrimIfNeeded).toHaveBeenCalledOnce();
+    expect(backfillCheckRan()).toBe(false);
+
+    settle(false);
+    await vi.waitFor(() => expect(backfillCheckRan()).toBe(true));
+  });
+
+  it('still runs the backfill check when the trim check fails', async () => {
+    vi.mocked(enqueueLibraryHistoryTrimIfNeeded).mockRejectedValueOnce(new Error('db down'));
+
+    completeSync();
+
+    await vi.waitFor(() => expect(backfillCheckRan()).toBe(true));
+  });
+});
 
 describe('library sync worker - failure event', () => {
   const publish = vi.fn().mockResolvedValue(undefined);

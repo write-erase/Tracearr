@@ -1,5 +1,29 @@
 # Tracearr Fork Information
 
+## December 14, 2026 — Connor's latest main merged: 3.3.2 beta 1
+
+This brings in Connor's latest `main` (up to `9b8d9511f`), which he has tagged as 3.3.2 beta 1.
+tofa titles with a missing or pre-2015 added date no longer create decades of empty library
+history. After upgrading, a one-time cleanup removes library history dated before 2015 on its own.
+Codec and resolution totals no longer count a title twice when it has versions in two of them.
+
+Connor now pins the TimescaleDB loader too, the same fix the fork made in #92. Git saw the same line
+on both sides, so each Dockerfile still has it once. His version goes further: a supervised install
+whose first start failed on 3.3.1 now creates the extension on its next start, and the failed
+extension update is no longer logged on every start.
+
+His images are also smaller. pnpm now runs only in a separate build stage, so neither image
+installs it, and web source maps are no longer shipped. That reworked the step the fork had changed
+to remove npm from the supervised image, which was the one conflict. His standard image still
+deletes npm, but the supervised image would have kept the copy that comes with Node, so the fork
+keeps one line that deletes it there.
+
+His Helm chart change conflicted as usual and stays deleted. There are no database migrations.
+A local build of the supervised image had neither npm nor pnpm, and both TimescaleDB packages were
+still at 2.28.3. Started with an empty database, it brought up PostgreSQL, Redis and Tracearr, and
+logged no warning about the TimescaleDB extension. The standard image also built locally with the
+new layout and ran on our server.
+
 ## December 14, 2026 — Release v3.3.1-r1
 
 Built on Connor's 3.3.1, released today. His `v3.3.1` tag adds only a Helm chart version bump on
