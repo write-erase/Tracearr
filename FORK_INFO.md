@@ -1,5 +1,22 @@
 # Tracearr Fork Information
 
+## December 15, 2026 — Release v3.3.3-r1
+
+Built on Connor's 3.3.3, released today, which #106 merged. It carries the December 15 entry below
+that came after r1:
+
+- Jellystat imports no longer date plays decades ahead when a play time is negative. Tautulli, Silo
+  and Playback Reporting imports read negative play and pause times as none (#106).
+- On a user's Plays Over Time chart, the server average line is gray (#106).
+- JSON webhooks for streams, server status and violations name the server, and stream webhooks
+  carry the session id. Automation sends that aren't violations now use the event
+  `automation_triggered` instead of `violation_detected` (#106).
+
+The fork's Channels DVR and Dispatcharr alerts keep sending their own `dvr_alert` event. There are
+no new database migrations since 3.3.2-r1, so going back to it needs no restore. The full test
+suite passed. The images were not rebuilt locally, because nothing in this release changes them.
+The README's pinned example is `3.3.3-r1`.
+
 ## December 15, 2026 — Connor's 3.3.3 merged
 
 This brings in Connor's 3.3.3 (up to `615ff237c`). Jellystat imports no longer date plays decades
