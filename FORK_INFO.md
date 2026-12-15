@@ -1,5 +1,26 @@
 # Tracearr Fork Information
 
+## December 15, 2026 — Release v3.3.2-r1
+
+Built on Connor's 3.3.2, released today. His `v3.3.2` tag adds only a Helm chart version bump on
+top of `9b8d9511f`, which #103 already merged, and the fork has no Helm chart. It carries the
+December 14 entry below that came after r1:
+
+- tofa and Silo titles with a missing or pre-2015 added date no longer create decades of empty
+  library history. After upgrading, a one-time cleanup removes library history dated before 2015
+  (#103).
+- Codec and resolution totals no longer count a title twice (#103).
+- Connor now pins the TimescaleDB loader too, the same fix this fork shipped in 3.3.0-r2 (#92). A
+  supervised install that failed its first start on 3.3.1 now finishes setup on its next start
+  (#103).
+- The images are smaller: pnpm and web source maps are no longer included (#103). npm was already
+  removed from both images in r1.
+
+There are no new database migrations since r1, so going back to r1 needs no restore. The cleanup of
+pre-2015 library history deletes those rows, though, and going back doesn't bring them back. Both
+images were built locally: the supervised image started cleanly on an empty database, and the
+standard image ran on our server. The README's pinned example is `3.3.2-r1`.
+
 ## December 14, 2026 — Connor's latest main merged: 3.3.2 beta 1
 
 This brings in Connor's latest `main` (up to `9b8d9511f`), which he has tagged as 3.3.2 beta 1.
