@@ -10,6 +10,11 @@ import { sql, type SQL } from 'drizzle-orm';
 import type pg from 'pg';
 import { PRIMARY_MEDIA_TYPES_SQL_LITERAL } from '../constants/mediaTypes.js';
 import { countedSession, countedSessionSql } from './sessions/rules.js';
+import {
+  isPlausibleLibraryDate,
+  LIBRARY_DATE_FLOOR,
+  LIBRARY_DATE_FLOOR_YEAR,
+} from '../utils/libraryDates.js';
 
 /**
  * Schema version for continuous aggregate definitions.
@@ -271,6 +276,11 @@ async function continuousAggregateExists(name: string): Promise<boolean> {
   }
 }
 
+// Library aggregates that require library_snapshots to be a hypertable
+export const LIBRARY_AGGREGATES = ['library_stats_daily', 'content_quality_daily'];
+
+export const LIBRARY_SNAPSHOT_RETENTION_DAYS = 90;
+
 /**
  * Create a single continuous aggregate from its definition.
  *
@@ -279,9 +289,6 @@ async function continuousAggregateExists(name: string): Promise<boolean> {
  * continuous aggregates - it throws "invalid continuous aggregate view"
  * instead of being a no-op when the view already exists.
  */
-// Library aggregates that require library_snapshots to be a hypertable
-const LIBRARY_AGGREGATES = ['library_stats_daily', 'content_quality_daily'];
-
 async function createAggregate(def: AggregateDefinition, skipLibraryInit = false): Promise<void> {
   // Check if aggregate already exists - skip if so
   const exists = await continuousAggregateExists(def.name);
@@ -1415,12 +1422,9 @@ export interface AggregateRefreshProgress {
 }
 
 /**
- * Get the date range of actual data in the database
- * Clamps earliest date to MIN_VALID_YEAR to avoid processing bogus historical data
- * (e.g., Emby sometimes returns dates like year 0001 for items with missing metadata)
+ * Earliest is clamped to the library date floor: a stored year 0001 or 1970
+ * date would otherwise turn a refresh into decades of empty batches.
  */
-const MIN_VALID_YEAR = 2015;
-
 async function getDataDateRange(): Promise<{ earliest: Date | null; latest: Date | null }> {
   const result = await db.execute(sql`
     SELECT
@@ -1439,13 +1443,12 @@ async function getDataDateRange(): Promise<{ earliest: Date | null; latest: Date
   let earliest: Date | null = row.earliest ? new Date(row.earliest) : null;
   const latest: Date | null = row.latest ? new Date(row.latest) : null;
 
-  // Clamp earliest date to MIN_VALID_YEAR to avoid processing bogus data
-  // Bad dates (year 0001, 1970, etc.) would cause massive unnecessary batch processing
-  if (earliest && earliest.getFullYear() < MIN_VALID_YEAR) {
+  if (earliest && !isPlausibleLibraryDate(earliest)) {
+    const shown = isNaN(earliest.getTime()) ? row.earliest : earliest.toISOString();
     console.warn(
-      `[TimescaleDB] Earliest date ${earliest.toISOString()} is before ${MIN_VALID_YEAR}, clamping to Jan 1 ${MIN_VALID_YEAR}`
+      `[TimescaleDB] Earliest date ${shown} is before ${LIBRARY_DATE_FLOOR_YEAR}, clamping to Jan 1 ${LIBRARY_DATE_FLOOR_YEAR}`
     );
-    earliest = new Date(Date.UTC(MIN_VALID_YEAR, 0, 1));
+    earliest = new Date(LIBRARY_DATE_FLOOR);
   }
 
   return { earliest, latest };
@@ -2896,7 +2899,7 @@ async function enableLibrarySnapshotsCompression(): Promise<void> {
  * Matches manual cleanup_old_chunks job retention period.
  */
 async function addLibrarySnapshotsRetention(): Promise<void> {
-  // Remove any existing policy first to ensure we update to 90 days
+  // Remove any existing policy first to ensure we update the interval
   // (add_retention_policy with if_not_exists won't change existing policies)
   try {
     await db.execute(sql`SELECT remove_retention_policy('library_snapshots', if_exists => true)`);
@@ -2904,7 +2907,11 @@ async function addLibrarySnapshotsRetention(): Promise<void> {
     // Ignore errors - policy may not exist
   }
   await db.execute(sql`
-    SELECT add_retention_policy('library_snapshots', INTERVAL '90 days', if_not_exists => true)
+    SELECT add_retention_policy(
+      'library_snapshots',
+      make_interval(days => ${LIBRARY_SNAPSHOT_RETENTION_DAYS}),
+      if_not_exists => true
+    )
   `);
 }
 
