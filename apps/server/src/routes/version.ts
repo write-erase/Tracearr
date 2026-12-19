@@ -5,7 +5,12 @@
  */
 
 import type { FastifyPluginAsync } from 'fastify';
-import { isNewerVersion, isPrerelease, type VersionInfo } from '@tracearr/shared';
+import {
+  isNewerVersion,
+  isPrerelease,
+  parseForkDevVersion,
+  type VersionInfo,
+} from '@tracearr/shared';
 import {
   getCurrentVersion,
   getCurrentTag,
@@ -43,8 +48,11 @@ export const versionRoutes: FastifyPluginAsync = async (app) => {
       buildInfo.forkVersion &&
       compareForkVersions(forkData.forkVersion, buildInfo.forkVersion) > 0
     );
+    // A dev image is only told about newer dev images (fork). Its version is a build timestamp,
+    // which reads as 0.0.0 next to a release, so every upstream release would look newer.
+    const isDevBuild = !!parseForkDevVersion(buildInfo.forkVersion);
     const upstreamUpdateAvailable =
-      !!upstreamData && isNewerVersion(upstreamData.version, currentVersion);
+      !isDevBuild && !!upstreamData && isNewerVersion(upstreamData.version, currentVersion);
     const latestFork = forkData
       ? {
           version: forkData.forkVersion,

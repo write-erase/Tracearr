@@ -15,6 +15,7 @@ vi.mock('../../jobs/versionCheckQueue.js', async (importOriginal) => ({
 }));
 
 import {
+  getBuildInfo,
   getCurrentVersion,
   getCurrentTag,
   getCurrentCommit,
@@ -84,5 +85,35 @@ describe('version routes', () => {
     expect(response.json().upstream.latest.upgradeWarnings).toEqual([
       { version: '2.4.0', text: 'still pending' },
     ]);
+  });
+
+  it('never tells a dev image that an upstream release is newer', async () => {
+    vi.mocked(getBuildInfo).mockReturnValueOnce({
+      forkVersion: '3.3.3-d1',
+      upstreamVersion: '3.3.3',
+    } as ReturnType<typeof getBuildInfo>);
+    // A dev image reports a build timestamp, which reads as 0.0.0 next to a release
+    vi.mocked(getCurrentVersion).mockReturnValue('v20261219145000');
+    vi.mocked(getCurrentTag).mockReturnValue('supervised-dev');
+    vi.mocked(getCurrentCommit).mockReturnValue(null);
+    vi.mocked(getBuildDate).mockReturnValue(null);
+    vi.mocked(getCachedLatestVersion).mockResolvedValue({
+      version: '3.3.3',
+      tag: 'v3.3.3',
+      releaseUrl: 'https://example.test/releases/v3.3.3',
+      publishedAt: '2026-12-15T00:00:00.000Z',
+      checkedAt: '2026-12-15T00:00:00.000Z',
+      isPrerelease: false,
+      releaseName: null,
+      releaseNotes: null,
+      upgradeWarnings: [],
+    });
+    vi.mocked(getCachedLatestForkRelease).mockResolvedValue(null);
+
+    app = await buildTestApp();
+    const body = (await app.inject({ method: 'GET', url: '/version' })).json();
+
+    expect(body.upstream.updateAvailable).toBe(false);
+    expect(body.recommended).toEqual({ kind: 'none' });
   });
 });
