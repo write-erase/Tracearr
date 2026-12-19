@@ -5,10 +5,11 @@
  * rate-limit handling, and processVersionCheck's cooldown guard.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   findBestUpdateForPrerelease,
   fetchGitHubReleases,
+  fetchDevImageInfo,
   GitHubRateLimitError,
   parseForkReleaseTag,
   compareForkVersions,
@@ -61,9 +62,11 @@ vi.mock('../../services/automations/events/producers.js', () => ({
 }));
 
 const mockGetCurrentVersion = vi.fn().mockReturnValue('1.4.0');
+const RELEASE_BUILD = { forkVersion: '1.4.0-r1', forkRepo: 'write-erase/Tracearr' };
+const mockGetBuildInfo = vi.fn().mockReturnValue(RELEASE_BUILD);
 vi.mock('../../utils/buildInfo.js', () => ({
   getCurrentVersion: () => mockGetCurrentVersion(),
-  getBuildInfo: () => ({ forkVersion: '1.4.0-r1', forkRepo: 'write-erase/Tracearr' }),
+  getBuildInfo: () => mockGetBuildInfo(),
   getCurrentTag: vi.fn(),
   getCurrentCommit: vi.fn(),
   getBuildDate: vi.fn(),
@@ -181,6 +184,18 @@ describe('fork release versions', () => {
   it('orders upstream semver before fork revision', () => {
     expect(compareForkVersions('1.6.0-r1', '1.5.0-r999')).toBeGreaterThan(0);
     expect(compareForkVersions('1.5.0-r10', '1.5.0-r9')).toBeGreaterThan(0);
+  });
+
+  it('orders dev builds by release, then build number', () => {
+    expect(compareForkVersions('3.3.3-d4', '3.3.3-d3')).toBeGreaterThan(0);
+    expect(compareForkVersions('3.3.3-d10', '3.3.3-d9')).toBeGreaterThan(0);
+    expect(compareForkVersions('3.3.4-d1', '3.3.3-d9')).toBeGreaterThan(0);
+    expect(compareForkVersions('3.3.3-d2', '3.3.3-d2')).toBe(0);
+  });
+
+  it('never compares a dev build with a release, either way round', () => {
+    expect(compareForkVersions('3.3.4-r1', '3.3.3-d9')).toBe(0);
+    expect(compareForkVersions('3.3.3-d1', '3.3.2-r1')).toBe(0);
   });
 
   it('ignores malformed and draft releases when selecting the newest fork release', () => {
@@ -661,5 +676,141 @@ describe('collectUpgradeWarnings', () => {
 
     expect(warnings).toEqual([{ version: '2.3.0', text: 'back up first' }]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ============================================================================
+// Dev images (fork): read from GHCR instead of GitHub releases
+// ============================================================================
+
+function okJson(body: unknown) {
+  return { ok: true, status: 200, json: vi.fn().mockResolvedValue(body) };
+}
+
+/** The four GHCR answers for one image: token, index, platform manifest, config. */
+function mockGhcrImage(labels: Record<string, string>) {
+  mockFetch
+    .mockResolvedValueOnce(okJson({ token: 'anon' }))
+    .mockResolvedValueOnce(
+      okJson({
+        manifests: [
+          { digest: 'sha256:att', platform: { os: 'unknown', architecture: 'unknown' } },
+          { digest: 'sha256:amd', platform: { os: 'linux', architecture: 'amd64' } },
+        ],
+      })
+    )
+    .mockResolvedValueOnce(okJson({ config: { digest: 'sha256:cfg' } }))
+    .mockResolvedValueOnce(okJson({ created: '2026-12-19T14:00:00Z', config: { Labels: labels } }));
+}
+
+describe('fetchDevImageInfo', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('reads the version, commit and build time of the image a tag points at', async () => {
+    mockGhcrImage({
+      'org.opencontainers.image.version': '3.3.3-d4',
+      'org.opencontainers.image.revision': 'bbb',
+      'org.opencontainers.image.created': '2026-12-19T13:59:00Z',
+    });
+    await expect(fetchDevImageInfo('ghcr.io/write-erase/tracearr', 'dev')).resolves.toEqual({
+      version: '3.3.3-d4',
+      revision: 'bbb',
+      created: '2026-12-19T13:59:00Z',
+    });
+    const urls = mockFetch.mock.calls.map(([url]) => String(url));
+    expect(urls[0]).toBe(
+      'https://ghcr.io/token?service=ghcr.io&scope=repository%3Awrite-erase%2Ftracearr%3Apull'
+    );
+    // The attestation entry is skipped for the real platform
+    expect(urls.slice(1)).toEqual([
+      'https://ghcr.io/v2/write-erase/tracearr/manifests/dev',
+      'https://ghcr.io/v2/write-erase/tracearr/manifests/sha256:amd',
+      'https://ghcr.io/v2/write-erase/tracearr/blobs/sha256:cfg',
+    ]);
+  });
+
+  it('asks nothing for an image outside GHCR or a malformed name or tag', async () => {
+    await expect(fetchDevImageInfo('docker.io/someone/tracearr', 'dev')).resolves.toBeNull();
+    await expect(fetchDevImageInfo('ghcr.io/../evil', 'dev')).resolves.toBeNull();
+    await expect(fetchDevImageInfo('ghcr.io/write-erase/tracearr', '../x')).resolves.toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('throws when GHCR does not answer', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 503, json: vi.fn() });
+    await expect(fetchDevImageInfo('ghcr.io/write-erase/tracearr', 'dev')).rejects.toThrow(/503/);
+  });
+});
+
+describe('processVersionCheck on a dev image', () => {
+  const DEV_BUILD = {
+    forkVersion: '3.3.3-d1',
+    forkRepo: 'write-erase/Tracearr',
+    imageRepo: 'ghcr.io/write-erase/tracearr',
+    tag: 'supervised-dev',
+    commit: 'aaa',
+  };
+
+  beforeEach(() => {
+    mockFetch.mockReset();
+    sharedRedis.exists.mockReset().mockResolvedValue(0);
+    sharedRedis.set.mockReset().mockResolvedValue('OK');
+    mockDispatchTracearrUpdate.mockClear();
+    mockGetBuildInfo.mockReturnValue(DEV_BUILD);
+  });
+
+  afterEach(() => {
+    mockGetBuildInfo.mockReturnValue(RELEASE_BUILD);
+  });
+
+  it('announces a newer dev build of its own tag and never asks GitHub for releases', async () => {
+    mockGhcrImage({
+      'org.opencontainers.image.version': '3.3.3-d3',
+      'org.opencontainers.image.revision': 'bbb',
+    });
+
+    await processVersionCheck(makeJob(false));
+
+    const urls = mockFetch.mock.calls.map(([url]) => String(url));
+    expect(urls[1]).toBe('https://ghcr.io/v2/write-erase/tracearr/manifests/supervised-dev');
+    expect(urls.some((url) => url.includes('api.github.com'))).toBe(false);
+    expect(mockDispatchTracearrUpdate).toHaveBeenCalledWith({
+      current: '3.3.3-d1',
+      latest: '3.3.3-d3',
+      releaseUrl: 'https://github.com/write-erase/Tracearr/compare/aaa...bbb',
+    });
+    const cached = sharedRedis.set.mock.calls.find(([key]) =>
+      String(key).includes('version:latest:fork')
+    );
+    expect(JSON.parse(String(cached?.[1]))).toMatchObject({
+      version: '3.3.3-d3',
+      tag: '3.3.3-d3',
+      forkVersion: '3.3.3-d3',
+      forkRevision: 3,
+      upstreamVersion: '3.3.3',
+    });
+  });
+
+  it('stays quiet when it runs the newest dev build', async () => {
+    mockGhcrImage({
+      'org.opencontainers.image.version': '3.3.3-d1',
+      'org.opencontainers.image.revision': 'aaa',
+    });
+    await processVersionCheck(makeJob(false));
+    expect(mockDispatchTracearrUpdate).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet when the dev image has no dev version yet', async () => {
+    mockGhcrImage({ 'org.opencontainers.image.version': 'v20261215171232' });
+    await processVersionCheck(makeJob(false));
+    expect(mockDispatchTracearrUpdate).not.toHaveBeenCalled();
+    expect(sharedRedis.set).not.toHaveBeenCalledWith(
+      expect.stringContaining('version:latest:fork'),
+      expect.anything(),
+      'EX',
+      expect.anything()
+    );
   });
 });

@@ -1139,6 +1139,9 @@ export {
   type ParsedVersion,
 } from './releaseVersion.js';
 
+// Dev image versions (fork)
+export { parseForkDevVersion, type ParsedForkDevVersion } from './forkDevVersion.js';
+
 // Release notes
 export {
   RELEASE_CHANGE_TYPES,

@@ -190,6 +190,28 @@ describe('AppSidebar navigation', () => {
     expect(dismissMutate).not.toHaveBeenCalled();
   });
 
+  it('shows a dev image by its dev build instead of the bare dev tag', () => {
+    versionState.data = {
+      current: {
+        version: 'v20261219140000',
+        forkVersion: '3.3.3-d4',
+        tag: 'supervised-dev',
+        commit: null,
+        buildDate: null,
+        isPrerelease: false,
+      },
+      fork: { latest: null, updateAvailable: false },
+      upstream: { latest: null, updateAvailable: false },
+      recommended: { kind: 'none' },
+      lastChecked: null,
+    };
+    versionState.isLoading = false;
+    renderSidebar();
+
+    expect(screen.getByRole('button', { name: /3\.3\.3-d4/ })).toBeInTheDocument();
+    expect(screen.queryByText('supervised-dev')).not.toBeInTheDocument();
+  });
+
   it('shows a member only dashboard, map, history, stats, library, browse and requests', () => {
     auth.role = 'member';
     seerr.configured = true;

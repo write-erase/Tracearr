@@ -89,6 +89,8 @@ All images are on `ghcr.io/write-erase/tracearr`, for AMD64 and ARM64. Release i
 | `dev`                 | Built from the `dev` branch (requires external DB/Redis) |
 | `supervised-dev`      | All-in-one, built from the `dev` branch                  |
 
+Each development build is also tagged with its own version, numbered after the release it builds on: `3.3.3-d4` is the fourth development image published since 3.3.3 (`supervised-3.3.3-d4` for the all-in-one image). Installs on `dev` or `supervised-dev` are told when a newer development build is out; they are not told about releases.
+
 The supervised image bundles the app, TimescaleDB and Redis in one container and generates its own secrets on first boot. The standalone image needs `timescale` and `redis` deployed alongside it.
 
 Dispatcharr-only images from the fork this one builds on are published by d4rk-4lchemy as `ghcr.io/d4rk-4lchemy/distracearr` (and `darkalchemy2137/distracearr`); they do not include Channels DVR support.

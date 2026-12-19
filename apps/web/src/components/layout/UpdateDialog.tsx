@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, ArrowRight, Terminal, Package, Sparkles, TriangleAlert } from 'lucide-react';
-import type { VersionInfo } from '@tracearr/shared';
+import { parseForkDevVersion, type VersionInfo } from '@tracearr/shared';
 import {
   Dialog,
   DialogContent,
@@ -55,9 +55,13 @@ export function UpdateDialog({ open, onOpenChange, version }: UpdateDialogProps)
     return { label: t('settings:update.newVersion'), variant: 'default' as const, icon: Sparkles };
   }, [current, latest, upstreamAhead, t]);
 
+  // A dev image updates by pulling its own tag again: dev or supervised-dev (fork).
+  const devCurrent = parseForkDevVersion(current.forkVersion);
+
   // Use the same channel and variant tag for both published registries.
   const dockerTag = useMemo(() => {
     if (!latest) return '';
+    if (devCurrent && current.tag) return current.tag;
 
     // Check if user is running supervised image (tag starts with "supervised-")
     const isSupervised = current.tag?.startsWith('supervised-') ?? false;
@@ -71,7 +75,7 @@ export function UpdateDialog({ open, onOpenChange, version }: UpdateDialogProps)
     }
 
     return tag;
-  }, [current.tag, latest]);
+  }, [current.tag, devCurrent, latest]);
 
   if (upstreamAhead) {
     const upstream = version.upstream.latest;
@@ -98,7 +102,7 @@ export function UpdateDialog({ open, onOpenChange, version }: UpdateDialogProps)
 
   if (!latest || !updateType) return null;
 
-  const currentDisplay = current.tag ?? `v${current.version}`;
+  const currentDisplay = devCurrent?.forkVersion ?? current.tag ?? `v${current.version}`;
   const latestDisplay = latest.tag;
 
   return (
