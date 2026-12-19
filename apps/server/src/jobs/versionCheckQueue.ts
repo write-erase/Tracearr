@@ -18,6 +18,7 @@ import {
   getBaseVersion,
   isNewerVersion,
   isPrerelease,
+  parseForkDevVersion,
   releaseNotesFileSchema,
   type UpgradeWarning,
 } from '@tracearr/shared';
@@ -333,7 +334,21 @@ export function parseForkReleaseTag(tag: string): ParsedForkVersion | null {
   };
 }
 
+/**
+ * Orders two fork releases (`3.3.3-r1`) or two dev builds (`3.3.3-d4`): upstream version first,
+ * then the revision or build number. A release and a dev build never compare (0), so neither
+ * track is told about the other.
+ */
 export function compareForkVersions(a: string, b: string): number {
+  const devA = parseForkDevVersion(a);
+  const devB = parseForkDevVersion(b);
+  if (devA || devB) {
+    if (!devA || !devB) return 0;
+    return (
+      compareVersions(devA.upstreamVersion, devB.upstreamVersion) ||
+      Math.sign(devA.devBuild - devB.devBuild)
+    );
+  }
   const parsedA = parseForkReleaseTag(a.startsWith('v') ? a : `v${a}`);
   const parsedB = parseForkReleaseTag(b.startsWith('v') ? b : `v${b}`);
   if (!parsedA || !parsedB) return 0;
@@ -385,6 +400,171 @@ function toForkLatestData(release: GitHubRelease): LatestForkReleaseData {
     forkRevision: parsed.forkRevision,
     forkVersion: parsed.forkVersion,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Dev images (fork): a dev install compares itself with the image its own tag (`dev` or
+// `supervised-dev`) points at now. GHCR serves public images without a login, so the labels
+// the dev workflow wrote are read with an anonymous pull token.
+// ---------------------------------------------------------------------------
+
+const GHCR_TIMEOUT_MS = 15_000;
+const IMAGE_NAME = /^[a-z0-9]+(?:[._/-][a-z0-9]+)*$/;
+const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
+const INDEX_TYPES = [
+  'application/vnd.oci.image.index.v1+json',
+  'application/vnd.docker.distribution.manifest.list.v2+json',
+];
+const MANIFEST_TYPES = [
+  'application/vnd.oci.image.manifest.v1+json',
+  'application/vnd.docker.distribution.manifest.v2+json',
+];
+
+export interface DevImageInfo {
+  /** org.opencontainers.image.version, e.g. `3.3.3-d4` */
+  version: string | null;
+  /** org.opencontainers.image.revision: the commit it was built from */
+  revision: string | null;
+  /** When the image was built */
+  created: string | null;
+}
+
+interface ImageManifest {
+  mediaType?: string;
+  manifests?: { digest?: string; platform?: { os?: string; architecture?: string } }[];
+  config?: { digest?: string };
+}
+
+async function ghcrJson<T>(url: string, token: string, accept?: string[]): Promise<T> {
+  const response = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'User-Agent': 'Tracearr-Version-Check',
+      ...(accept ? { Accept: accept.join(', ') } : {}),
+    },
+    signal: AbortSignal.timeout(GHCR_TIMEOUT_MS),
+  });
+  if (!response.ok)
+    throw new Error(`GHCR returned ${response.status} for ${new URL(url).pathname}`);
+  return response.json() as Promise<T>;
+}
+
+/**
+ * The labels of the image a GHCR tag points at now. Null for an image that isn't on GHCR or a
+ * name or tag that doesn't look like one; throws when GHCR can't be read.
+ */
+export async function fetchDevImageInfo(
+  imageRepo: string,
+  tag: string
+): Promise<DevImageInfo | null> {
+  if (!imageRepo.startsWith('ghcr.io/')) return null;
+  const name = imageRepo.slice('ghcr.io/'.length).toLowerCase();
+  if (!IMAGE_NAME.test(name) || !IMAGE_TAG.test(tag)) return null;
+
+  const tokenUrl = `https://ghcr.io/token?service=ghcr.io&scope=${encodeURIComponent(`repository:${name}:pull`)}`;
+  const tokenResponse = await fetch(tokenUrl, {
+    headers: { 'User-Agent': 'Tracearr-Version-Check' },
+    signal: AbortSignal.timeout(GHCR_TIMEOUT_MS),
+  });
+  if (!tokenResponse.ok) throw new Error(`GHCR token request returned ${tokenResponse.status}`);
+  const { token } = (await tokenResponse.json()) as { token?: unknown };
+  if (typeof token !== 'string' || !token) throw new Error('GHCR returned no pull token');
+
+  const base = `https://ghcr.io/v2/${name}`;
+  let manifest = await ghcrJson<ImageManifest>(`${base}/manifests/${tag}`, token, [
+    ...INDEX_TYPES,
+    ...MANIFEST_TYPES,
+  ]);
+  if (Array.isArray(manifest.manifests)) {
+    // A multi-architecture image: every platform is built from the same commit, so any will do.
+    const platform = manifest.manifests.find(
+      (m) => m.platform?.os === 'linux' && m.platform.architecture !== 'unknown' && m.digest
+    );
+    if (!platform?.digest) return null;
+    manifest = await ghcrJson<ImageManifest>(
+      `${base}/manifests/${platform.digest}`,
+      token,
+      MANIFEST_TYPES
+    );
+  }
+  const configDigest = manifest.config?.digest;
+  if (!configDigest) return null;
+
+  const config = await ghcrJson<{
+    created?: unknown;
+    config?: { Labels?: Record<string, unknown> };
+  }>(`${base}/blobs/${configDigest}`, token);
+  const labels = config.config?.Labels ?? {};
+  const label = (key: string) => (typeof labels[key] === 'string' ? (labels[key] as string) : null);
+  return {
+    version: label('org.opencontainers.image.version'),
+    revision: label('org.opencontainers.image.revision'),
+    created:
+      label('org.opencontainers.image.created') ??
+      (typeof config.created === 'string' ? config.created : null),
+  };
+}
+
+/**
+ * A dev install's check: the newest build of its own tag, cached where release installs keep the
+ * newest release, so the version route and the UI treat both the same way.
+ */
+async function checkDevImage(redis: Redis): Promise<void> {
+  const buildInfo = getBuildInfo();
+  const current = buildInfo.forkVersion;
+  if (!current || !buildInfo.tag) return;
+
+  const image = await fetchDevImageInfo(buildInfo.imageRepo, buildInfo.tag);
+  const latest = parseForkDevVersion(image?.version);
+  await redis.set(REDIS_KEYS.VERSION_CHECK_COOLDOWN, '1', 'EX', MIN_VERSION_CHECK_INTERVAL_S);
+  if (!image || !latest) {
+    console.log(`No dev build version found for ${buildInfo.imageRepo}:${buildInfo.tag}`);
+    return;
+  }
+
+  const repoUrl = `https://github.com/${buildInfo.forkRepo}`;
+  const latestData: LatestForkReleaseData = {
+    version: latest.forkVersion,
+    tag: latest.forkVersion,
+    // What changed between the two builds
+    releaseUrl:
+      buildInfo.commit && image.revision
+        ? `${repoUrl}/compare/${buildInfo.commit}...${image.revision}`
+        : `${repoUrl}/commits/dev`,
+    publishedAt: image.created ?? '',
+    checkedAt: new Date().toISOString(),
+    isPrerelease: false,
+    releaseName: null,
+    releaseNotes: null,
+    upgradeWarnings: [],
+    upstreamVersion: latest.upstreamVersion,
+    forkRevision: latest.devBuild,
+    forkVersion: latest.forkVersion,
+  };
+  await redis.set(
+    REDIS_KEYS.VERSION_LATEST_FORK,
+    JSON.stringify(latestData),
+    'EX',
+    CACHE_TTL.VERSION_CHECK
+  );
+  console.log(`Latest dev build cached: ${latest.forkVersion} (running ${current})`);
+
+  if (compareForkVersions(latest.forkVersion, current) > 0) {
+    if (pubSubPublish) {
+      await pubSubPublish(WS_EVENTS.VERSION_UPDATE, {
+        current,
+        latest: latest.forkVersion,
+        releaseUrl: latestData.releaseUrl,
+        kind: 'fork-update',
+      });
+    }
+    await dispatchTracearrUpdate({
+      current,
+      latest: latest.forkVersion,
+      releaseUrl: latestData.releaseUrl,
+    });
+    console.log(`Dev build update available: ${current} -> ${latest.forkVersion}`);
+  }
 }
 
 const RELEASE_NOTES_ASSET = 'release-notes.json';
@@ -461,6 +641,12 @@ export async function processVersionCheck(job: Job<VersionCheckJobData>): Promis
   }
 
   try {
+    // A dev image follows newer dev builds only, never releases (fork).
+    if (parseForkDevVersion(getBuildInfo().forkVersion)) {
+      await checkDevImage(redisClient);
+      return;
+    }
+
     const currentVersion = getCurrentVersion();
     const currentIsPrerelease = isPrerelease(currentVersion);
 

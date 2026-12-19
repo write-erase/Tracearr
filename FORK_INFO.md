@@ -1,5 +1,30 @@
 # Tracearr Fork Information
 
+## December 19, 2026 — Dev images get their own version and update notices
+
+Images built from `dev` had no version of their own: Tracearr showed them as just "dev", and they
+were never told about anything newer. They now carry a version numbered after the fork release they
+build on. `3.3.3-d4` is the fourth dev image published since 3.3.3. The sidebar shows that version
+instead of "dev".
+
+The number goes up by one for each dev image published, not for each push or pull request. Before
+building, the dev workflow reads the version label of the image `dev` points at now and adds one. It
+starts again at 1 when a release moves to a new upstream version, for example from 3.3.3 to 3.3.4.
+A fork-only release such as 3.3.3-r2 doesn't restart it, because 3.3.3-d1 would look older than the
+3.3.3-d4 dev installs already run. A build that fails publishes nothing, so the next one reuses its
+number. The version goes into the build, the image's version label, and two new image tags,
+`3.3.3-d4` and `supervised-3.3.3-d4`, next to the old timestamp tags.
+
+A dev install no longer reads GitHub releases. Every few hours it reads the labels of the image its
+own tag (`dev` or `supervised-dev`) points at, from GHCR, which serves public images without a
+login. When that image carries a higher dev version, Tracearr shows the update, sends the Tracearr
+update automation, and links to a GitHub comparison of the two builds. The update dialog suggests
+pulling the same tag again. A dev version and a release version are never compared, so dev installs
+aren't told about releases and release installs aren't told about dev builds.
+
+Images built before this change have no dev version, so they still won't be told about the first
+build that has one. Every dev build after that will be.
+
 ## December 19, 2026 — Connor's latest main merged: Redis signing key and updates
 
 This brings in Connor's latest `main` (up to `86df7c49c`), eleven commits after 3.3.3. The one that

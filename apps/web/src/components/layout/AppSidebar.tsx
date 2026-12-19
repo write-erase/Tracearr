@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { ArrowUpCircle } from 'lucide-react';
-import { isStaff as staffRole, normalizeVersion } from '@tracearr/shared';
+import { isStaff as staffRole, normalizeVersion, parseForkDevVersion } from '@tracearr/shared';
 import {
   Sidebar,
   SidebarContent,
@@ -105,7 +105,9 @@ function VersionDisplay({ isStaff }: { isStaff: boolean }) {
     return <div className="text-muted-foreground text-xs">{t('common:states.loading')}</div>;
   }
 
-  const displayVersion = version.current.tag ?? `v${version.current.version}`;
+  // A dev image shows its dev build (3.3.3-d4) rather than the bare "dev" tag (fork).
+  const devVersion = parseForkDevVersion(version.current.forkVersion)?.forkVersion;
+  const displayVersion = devVersion ?? version.current.tag ?? `v${version.current.version}`;
 
   const getUpdateLabel = () => {
     if (version.recommended.kind === 'upstream-ahead') return t('settings:update.upstreamAhead');
