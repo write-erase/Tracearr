@@ -1,5 +1,24 @@
 # Tracearr Fork Information
 
+## December 19, 2026 — Connor's latest main merged: Redis signing key and updates
+
+This brings in Connor's latest `main` (up to `86df7c49c`), eleven commits after 3.3.3. The one that
+matters most is in the supervised image: Redis moved the key that signs its package repository, so
+the image now downloads it from the new address. Without it, building the supervised image would
+fail once the old address stops working.
+
+The rest are small. Crowdin updates the Portuguese (Portugal) text, and the PostgreSQL 18 Compose
+example now pins Redis to an exact image build instead of the moving `redis:8-alpine` tag. A
+database integration test retries when TimescaleDB has already compressed the data it wants to
+compress. Dependency updates bring better-auth 1.7.30, tiptap 3.35.2, jsdom 31.3.0 for the web
+tests, and a refreshed lockfile.
+
+The merge had no conflicts, and there are no database migrations. A local build of the supervised
+image got past the Redis key step and installed Redis 8.12.1, still without npm and with both
+TimescaleDB packages at 2.28.3. The refreshed lockfile moves the linter to oxlint 1.98, which flags
+34 more warnings, all in Connor's code (mostly the older `message` option in zod schemas), so lint
+now reports 315 warnings and still no errors.
+
 ## December 15, 2026 — Release v3.3.3-r1
 
 Built on Connor's 3.3.3, released today, which #106 merged. It carries the December 15 entry below
