@@ -280,6 +280,7 @@ export const NOTIFICATION_ONLY_TRIGGERS = [
 const PARAM_TRIGGER_TYPES = [
   'session.held_for',
   'account.inactive_for',
+  'media.added',
   'dvr.disk_low',
   'dvr.disk_ok',
 ] as const satisfies readonly TriggerType[];
@@ -303,6 +304,13 @@ export const inactiveForParamsSchema = z.strictObject({
   days: z.number().int().min(1).max(3650),
 });
 
+/** How long a show stays quiet before its episodes go out as one message. */
+export const MEDIA_ADDED_WAIT_DEFAULT_MINUTES = 2;
+export const MEDIA_ADDED_WAIT_MAX_MINUTES = 5;
+export const mediaAddedParamsSchema = z.strictObject({
+  waitMinutes: z.number().int().min(0).max(MEDIA_ADDED_WAIT_MAX_MINUTES),
+});
+
 /** A disk alert's threshold: free space for recordings, as a percentage of the disk. */
 export const diskThresholdParamsSchema = z.strictObject({
   percent: z.number().int().min(1).max(90),
@@ -320,6 +328,11 @@ export const triggerNodeSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     ...nodeBase,
+    type: z.literal('media.added'),
+    params: mediaAddedParamsSchema.optional(),
+  }),
+  z.strictObject({
+    ...nodeBase,
     type: z.literal('dvr.disk_low'),
     params: diskThresholdParamsSchema,
   }),
@@ -330,6 +343,12 @@ export const triggerNodeSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type TriggerNode = z.infer<typeof triggerNodeSchema>;
+
+export function mediaAddedWaitMinutes(node: {
+  params?: z.infer<typeof mediaAddedParamsSchema>;
+}): number {
+  return node.params?.waitMinutes ?? MEDIA_ADDED_WAIT_DEFAULT_MINUTES;
+}
 
 /** The most demanding context every enabled trigger can satisfy; null when nothing is enabled. */
 export function contextOf(triggers: readonly TriggerNode[]): TriggerContext | null {

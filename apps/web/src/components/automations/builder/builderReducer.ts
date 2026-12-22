@@ -8,6 +8,8 @@ import {
   contextOf,
   DEFAULT_DISK_ALERT_PERCENT,
   fieldsAvailableFor,
+  mediaAddedWaitMinutes,
+  MEDIA_ADDED_WAIT_MAX_MINUTES,
   type Action,
   type ActionType,
   type Automation,
@@ -51,12 +53,13 @@ export interface BuilderState {
   dirty: boolean;
 }
 
-/** Only the two parameterised triggers carry anything; a patch names one part of it. */
+/** Only the parameterized triggers carry anything; a patch names one part of it. */
 export interface TriggerParamPatch {
   minutes?: number;
   measure?: 'current' | 'total';
   days?: number;
   percent?: number;
+  waitMinutes?: number;
 }
 
 /** Where a new action lands when it belongs to one side of an `if`. */
@@ -93,12 +96,14 @@ const HELD_FOR_DEFAULTS = { minutes: 30, measure: 'current' } as const;
 const INACTIVE_FOR_DEFAULTS = { days: 30 } as const;
 const DISK_ALERT_DEFAULTS = { percent: DEFAULT_DISK_ALERT_PERCENT } as const;
 
-/** The bounds `heldForParamsSchema` and `inactiveForParamsSchema` enforce, for the steppers
- * that offer them and the message that names them when a typed value lands outside. */
+/** The bounds `heldForParamsSchema`, `inactiveForParamsSchema` and `mediaAddedParamsSchema`
+ * enforce, for the steppers that offer them and the message that names them when a typed
+ * value lands outside. */
 export const TRIGGER_PARAM_BOUNDS = {
   minutes: { min: 1, max: 1440 },
   days: { min: 1, max: 3650 },
   percent: { min: 1, max: 90 },
+  waitMinutes: { min: 0, max: MEDIA_ADDED_WAIT_MAX_MINUTES },
 } as const;
 
 /** Every node in builder state is stamped, so a row can address the optional id. */
@@ -201,6 +206,10 @@ function newTrigger(triggerType: TriggerType): TriggerNode {
   if (triggerType === 'dvr.disk_low' || triggerType === 'dvr.disk_ok') {
     return { ...node, type: triggerType, params: { ...DISK_ALERT_DEFAULTS } };
   }
+  // Starts without params, so it waits the default. Its own branch keeps the last return to one
+  // member of the trigger union, which TypeScript can't check member by member with the fork's
+  // triggers (fork)
+  if (triggerType === 'media.added') return { ...node, type: triggerType };
   return { ...node, type: triggerType };
 }
 
@@ -247,6 +256,12 @@ function withParams(trigger: TriggerNode, patch: TriggerParamPatch): TriggerNode
   }
   if (trigger.type === 'account.inactive_for') {
     return { ...trigger, params: { days: patch.days ?? trigger.params.days } };
+  }
+  if (trigger.type === 'media.added') {
+    return {
+      ...trigger,
+      params: { waitMinutes: patch.waitMinutes ?? mediaAddedWaitMinutes(trigger) },
+    };
   }
   if (trigger.type === 'dvr.disk_low' || trigger.type === 'dvr.disk_ok') {
     return { ...trigger, params: { percent: patch.percent ?? trigger.params.percent } };

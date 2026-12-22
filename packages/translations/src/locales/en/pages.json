@@ -1427,6 +1427,10 @@
         "daysLabel": "Days",
         "unit": "days"
       },
+      "mediaAdded": {
+        "prefix": "Media is added. Wait",
+        "unit": "minutes for more episodes of the same show"
+      },
       "rows": {
         "toggle": "Include {{name}}",
         "remove": "Remove {{name}}",
@@ -1540,6 +1544,8 @@
         "accountTrustChanged": "an account's trust score changes",
         "accountMediaDownloaded": "an account downloads media",
         "mediaAdded": "media is added",
+        "mediaAddedNoWait": "media is added, without holding the messages",
+        "mediaAddedWait": "media is added, after waiting {{duration}} for more episodes of the same show",
         "mediaUpgraded": "media is upgraded",
         "serverDown": "a server goes down",
         "serverUp": "a server comes back up",

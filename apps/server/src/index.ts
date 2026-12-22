@@ -175,6 +175,11 @@ import {
 } from './services/notifications/destinationsMigration.js';
 import { initKillQueue, startKillWorker, shutdownKillQueue } from './jobs/killQueue.js';
 import {
+  initMediaAnnounceQueue,
+  startMediaAnnounceWorker,
+  shutdownMediaAnnounceQueue,
+} from './jobs/mediaAnnounceQueue.js';
+import {
   initImportQueue,
   startImportWorker,
   shutdownImportQueue,
@@ -996,6 +1001,7 @@ async function initializeServices(app: FastifyInstance) {
   try {
     initNotificationQueue(redisUrl);
     initKillQueue(redisUrl);
+    initMediaAnnounceQueue(redisUrl);
   } catch (err) {
     app.log.error({ err }, 'Failed to initialize notification queue');
   }
@@ -1098,6 +1104,7 @@ async function initializeServices(app: FastifyInstance) {
   try {
     startNotificationWorker();
     startKillWorker();
+    startMediaAnnounceWorker();
     pushReceiptInterval = setInterval(
       () => {
         processPushReceipts().catch((err: unknown) => {
@@ -1361,6 +1368,7 @@ async function shutdownQueues(app: FastifyInstance): Promise<void> {
   await Promise.all([
     shutdownNotificationQueue(),
     shutdownKillQueue(),
+    shutdownMediaAnnounceQueue(),
     shutdownImportQueue(),
     shutdownMaintenanceQueue(),
     shutdownLibrarySyncQueue(),

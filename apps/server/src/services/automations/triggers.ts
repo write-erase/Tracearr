@@ -22,10 +22,12 @@ const PAUSE_FIELDS: ReadonlySet<ConditionField> = new Set([
   'total_pause_minutes',
 ]);
 
+// media.added is left out too: nothing derives it, and with the fork's triggers its optional
+// params put the remaining union past what TypeScript checks member by member (fork)
 const node = (
   type: Exclude<
     TriggerType,
-    'session.held_for' | 'account.inactive_for' | 'dvr.disk_low' | 'dvr.disk_ok'
+    'session.held_for' | 'account.inactive_for' | 'media.added' | 'dvr.disk_low' | 'dvr.disk_ok'
   >
 ): TriggerNode => ({ id: randomUUID(), type, enabled: true });
 

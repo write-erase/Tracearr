@@ -5,6 +5,8 @@
 
 import {
   formatConditionFieldValue,
+  MEDIA_ADDED_WAIT_DEFAULT_MINUTES,
+  mediaAddedWaitMinutes,
   type AutomationKind,
   type TemplateDefinition,
   type TemplateInput,
@@ -206,6 +208,15 @@ function describeTrigger(ctx: Describe, trigger: DescribableTrigger): string {
   if (trigger.type === 'account.inactive_for') {
     const duration = durationText(ctx, trigger.params.days, 'days');
     return t('automations.describe.triggers.accountInactiveFor', { duration });
+  }
+
+  if (trigger.type === 'media.added') {
+    const wait = mediaAddedWaitMinutes(trigger);
+    if (wait === 0) return t('automations.describe.triggers.mediaAddedNoWait');
+    if (wait !== MEDIA_ADDED_WAIT_DEFAULT_MINUTES) {
+      const duration = durationText(ctx, wait, 'minutes');
+      return t('automations.describe.triggers.mediaAddedWait', { duration });
+    }
   }
 
   if (trigger.type === 'dvr.disk_low' || trigger.type === 'dvr.disk_ok') {

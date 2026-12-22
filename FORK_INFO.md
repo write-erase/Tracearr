@@ -1,5 +1,36 @@
 # Tracearr Fork Information
 
+## December 22, 2026 — Connor's latest main merged: 3.4.0 beta 1 charts and media added
+
+This brings in Connor's latest `main` (up to `449cfb19`, past v3.4.0-beta.1), nineteen commits
+after the December 19 merge. Most of it reworks the charts, and four commits rework the media added
+automation. The rest are Crowdin translations and refreshed lockfiles, and there are no database
+migrations.
+
+Activity gets an Hours Over Time chart next to Plays Over Time, linked on hover, and Plays Over Time
+can size its buckets to the range. Bandwidth shows the peak combined bitrate and the hours spent at
+each bitrate. Concurrent streams and peak bitrate now count every stream running through a bucket,
+not only the ones that start in it.
+
+The live stat cards on the dashboard share one card layout, which keeps the averages inside the
+card. That is the same problem this fork had fixed on its own, so Connor's version replaces the
+fork's. The fork keeps its 11px legend on the bandwidth and server resource charts, and lets the
+names flow on and wrap. Connor's legend gives each name a column as wide as the longest one, so on
+the CPU card "Channels DVR (System)" put every server on its own row.
+
+Connor's new averages row read each server's process CPU, so Channels DVR, which reports none,
+showed a dash. It now shows the host CPU that its line draws.
+
+The fork's Live TV stays in Activity. Concurrent streams count Live TV sessions, and the plays
+filter still accepts `live` and `track` along with Connor's `movie` and `episode`. Plays split by
+media type still draw Live TV as its own series.
+
+The media added trigger now waits a few minutes, two by default and up to five, and sends one
+message per season instead of one per episode. Its wait is a setting on the trigger, like the
+fork's DVR disk alerts carry a free space percentage. Both kinds of trigger now sit side by side in
+the automation schema, the rule builder and the rule descriptions. Templates find each trigger by
+its type, as Connor's new code does, instead of by the fork's fixed order.
+
 ## December 21, 2026 — tofa: live channel logos on the Now Playing card
 
 A tofa live channel showed "No image" on its Now Playing card, though tofa names a logo for it.
