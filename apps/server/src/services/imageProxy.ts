@@ -451,8 +451,9 @@ const IMAGE_PATH_ALLOWLIST: Record<ServerType, RegExp> = {
   channels_dvr:
     /^\/(?:dvr\/files\/\d+\/preview\.jpg|dvr\/uploads\/\d+\/content|tmsimg\/assets\/[A-Za-z0-9._/-]+(?:\?[A-Za-z0-9_=&.-]*)?)$/,
   // An artwork path, or the image cache path it redirects to with the size it was asked for,
-  // or one of the avatars bundled with the server
-  tofa: /^\/(api\/v1\/artwork\/[0-9a-f-]+\/poster|api\/v1\/profiles\/avatars\/[\w-]+\.png|cache\/images\/[a-z]+\/[^/?#]+(\?[wh]=\d+)?)$/,
+  // or one of the avatars bundled with the server, or a live channel's logo, which tofa keeps
+  // under its source's id (fork)
+  tofa: /^\/(api\/v1\/artwork\/[0-9a-f-]+\/poster|api\/v1\/profiles\/avatars\/[\w-]+\.png|cache\/images\/[a-z]+\/[^/?#]+(\?[wh]=\d+)?|cache\/images\/live-sources\/[0-9a-f-]+\/[\w-]+\.(?:png|jpe?g|webp|gif|svg)(\?[wh]=\d+)?)$/,
   // A signed artwork URL or uploaded avatar, a signed item poster link that redirects to one, a
   // request's poster, or one of the avatars bundled with Silo's web app
   silo: new RegExp(
