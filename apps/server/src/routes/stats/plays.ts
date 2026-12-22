@@ -3,7 +3,10 @@
  *
  * GET /plays - Plays over time (engagement-based, >= 2 min sessions).
  *   Accepts an optional mediaType filter (movie|episode|live); omitting it keeps
- *   the response identical to before the filter existed.
+ *   the response identical to before the filter existed. buckets=range sizes
+ *   the buckets to the range, adds durationMs to each row and returns a meta
+ *   block naming the bucket, the end buckets the range covers only part of and
+ *   whether the last bucket is still filling.
  * GET /plays-by-dayofweek - Plays grouped by day of week
  * GET /plays-by-hourofday - Plays grouped by hour of day
  *
@@ -17,37 +20,28 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { playsBreakdownQuerySchema, playsQuerySchema } from '@tracearr/shared';
-import { resolveDateRange } from './utils.js';
+import {
+  SERIES_BUCKET_INTERVAL,
+  getBucketInterval,
+  rangeBucket,
+  resolveDateRange,
+} from './utils.js';
 import { resolveServerIds } from '../../utils/serverFiltering.js';
 import { scopedServerFragment, viewScope } from '../../lib/scope.js';
-import { queryPlaysOverTime, queryPlaysByDayOfWeek, queryPlaysByHourOfDay } from './queries.js';
-
-/**
- * Get bucket interval based on the requested period.
- * Returns interval string for TimescaleDB time_bucket().
- */
-export function getBucketInterval(period: string): string {
-  switch (period) {
-    case 'day':
-      return '1 hour';
-    case 'week':
-      return '6 hours';
-    case 'month':
-    case 'year':
-      return '1 day';
-    case 'all':
-    default:
-      return '1 week';
-  }
-}
+import {
+  queryPlaysOverTime,
+  queryPlaysByDayOfWeek,
+  queryPlaysByHourOfDay,
+  seriesMeta,
+} from './queries.js';
 
 export const playsRoutes: FastifyPluginAsync = async (app) => {
   const readStats = { preHandler: [app.requirePermission('stats', 'read')] };
   /**
    * GET /plays - Plays over time (engagement-based)
    *
-   * Returns validated plays (sessions >= 2 min) grouped by day.
-   * Uses timezone-aware day bucketing so plays are grouped by user's local day.
+   * Returns validated plays (sessions >= 2 min) in buckets sized by the period, or by the
+   * range with buckets=range, in the request timezone.
    */
   app.get('/plays', readStats, async (request, reply) => {
     const query = playsQuerySchema.safeParse(request.query);
@@ -55,30 +49,51 @@ export const playsRoutes: FastifyPluginAsync = async (app) => {
       return reply.badRequest('Invalid query parameters');
     }
 
-    const { period, startDate, endDate, serverId, serverIds, timezone, mediaType, groupBy } =
-      query.data;
+    const {
+      period,
+      startDate,
+      endDate,
+      serverId,
+      serverIds,
+      timezone,
+      mediaType,
+      groupBy,
+      buckets,
+    } = query.data;
     const authUser = request.user;
-    const dateRange = resolveDateRange(period, startDate, endDate);
+    const now = new Date();
+    const dateRange = resolveDateRange(period, startDate, endDate, now);
     // Default to UTC for backwards compatibility
     const tz = timezone ?? 'UTC';
 
     const resolvedIds = resolveServerIds(authUser, serverId, serverIds);
     const serverFilter = scopedServerFragment(resolvedIds, request.scope);
-    const bucketInterval = getBucketInterval(period);
     const customEnd = period === 'custom' && dateRange.end ? dateRange.end : undefined;
     const mediaTypeFilter = mediaType ? sql`AND media_type = ${mediaType}` : undefined;
-
-    const data = await queryPlaysOverTime({
+    const playsParams = {
       rangeStart: dateRange.start,
       timezone: tz,
-      bucketInterval,
       serverFilter,
       endDate: customEnd,
       mediaTypeFilter,
       groupByMediaType: groupBy === 'mediaType',
-    });
+    };
 
-    return { data };
+    if (buckets !== 'range') {
+      const data = await queryPlaysOverTime({
+        ...playsParams,
+        bucketInterval: getBucketInterval(period),
+      });
+      return { data };
+    }
+
+    const bucketInterval = SERIES_BUCKET_INTERVAL[rangeBucket(period, dateRange)];
+    const [data, meta] = await Promise.all([
+      queryPlaysOverTime({ ...playsParams, bucketInterval, withDuration: true }),
+      seriesMeta({ bucketInterval, timezone: tz, dateRange, now }),
+    ]);
+
+    return { data, meta };
   });
 
   /**

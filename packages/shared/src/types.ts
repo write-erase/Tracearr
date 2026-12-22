@@ -15,7 +15,12 @@ import type { ListMeta } from './listQuery.js';
 import type { UpgradeWarning } from './releaseNotes.js';
 import type { ResolutionBucket } from './resolution.js';
 import type { ServerType } from './serverTypes.js';
-import type { LibraryMediaType, PlaysMediaGroup, statPeriodSchema } from './schemas.js';
+import type {
+  LibraryMediaType,
+  PlaysMediaGroup,
+  SeriesBucket,
+  statPeriodSchema,
+} from './schemas.js';
 import type { z } from 'zod';
 import type { LOGIN_ACCESS } from './constants.js';
 
@@ -896,6 +901,19 @@ export interface PlayStats {
   serverId: string;
   /** Present only with groupBy=mediaType */
   mediaType?: PlaysMediaGroup;
+  /** Summed watch time of the counted sessions; present only with buckets=range */
+  durationMs?: number;
+}
+
+/** The bucket a series was drawn in and which of its end buckets the range covers only part of. */
+export interface SeriesMeta {
+  bucket: SeriesBucket;
+  rangeStart: string | null;
+  /** The earlier of the range end and now */
+  rangeEnd: string;
+  partial: { first: boolean; last: boolean };
+  /** True when the range runs up to the moment the request was answered, so its last bucket is still filling */
+  inProgress: boolean;
 }
 
 export interface UserStats {
@@ -2809,6 +2827,47 @@ export interface BandwidthSummary {
   totalHours: number;
   /** Per-server KPI breakdown keyed by server ID (present when multiple servers selected) */
   byServer?: Record<string, BandwidthSummaryServerKpis>;
+}
+
+/** The most streams running at once in a bucket of /stats/concurrent, split by playback decision. */
+export interface ConcurrentStreamsPoint {
+  /** Bucket start as an instant */
+  hour: string;
+  total: number;
+  direct: number;
+  directStream: number;
+  /** Every transcode, audio-only ones included. */
+  transcode: number;
+  /** The audio-only part of `transcode`. */
+  audioTranscode: number;
+}
+
+/** The highest total of the bitrates of streams running at one moment within a bucket. */
+export interface PeakBitratePoint {
+  /** Bucket start, local to the request timezone */
+  date: string;
+  peakKbps: number;
+  /** The instant the peak began, ISO 8601 */
+  peakAt: string;
+  /** Streams running at that instant */
+  streams: number;
+}
+
+/** Time the combined bitrate spent in each band of equal width over the range. */
+export interface HoursByBitrate {
+  stepKbps: number;
+  /** Empty when no stream in the range has a bitrate */
+  bands: { fromKbps: number; seconds: number }[];
+  /** Time with at least one stream running */
+  streamingSeconds: number;
+}
+
+export interface BandwidthPeakResponse {
+  combined: PeakBitratePoint[];
+  /** Empty unless more than one server has streams in the range */
+  byServer: { serverId: string; points: PeakBitratePoint[] }[];
+  hoursByBitrate: HoursByBitrate;
+  meta: SeriesMeta;
 }
 
 // =============================================================================

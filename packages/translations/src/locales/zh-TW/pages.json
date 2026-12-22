@@ -149,7 +149,8 @@
     "resources": {
       "system": "",
       "perServer": "",
-      "average": ""
+      "average": "",
+      "total": ""
     },
     "unknownLocation": "",
     "unknownQuality": "",
@@ -759,6 +760,9 @@
   },
   "activity": {
     "playsOverTime": "播放次數趨勢",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "並行串流",
     "engagementBreakdown": "參與度分析",
     "howUsersEngage": "使用者如何參與內容",
@@ -2464,7 +2468,16 @@
     "dailyUsageDesc": "",
     "noData": "",
     "topPeopleTitle": "",
-    "topPeopleCaption": ""
+    "topPeopleCaption": "",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "",

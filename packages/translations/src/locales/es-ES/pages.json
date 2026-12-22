@@ -151,7 +151,8 @@
     "resources": {
       "system": "",
       "perServer": "",
-      "average": ""
+      "average": "",
+      "total": ""
     },
     "unknownLocation": "",
     "unknownQuality": "",
@@ -794,6 +795,9 @@
   },
   "activity": {
     "playsOverTime": "Reproducciones con el tiempo",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Reproducciones simultáneas",
     "engagementBreakdown": "Detalle de actividad de los usuarios",
     "howUsersEngage": "Cómo se relacionan los usuarios con el contenido",
@@ -2527,7 +2531,16 @@
     "dailyUsageDesc": "Tasa de bits media y recuento de sesiones a lo largo del tiempo",
     "noData": "No hay datos de ancho de banda disponibles",
     "topPeopleTitle": "",
-    "topPeopleCaption": ""
+    "topPeopleCaption": "",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Aún no hay actividad",

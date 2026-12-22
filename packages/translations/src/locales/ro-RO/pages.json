@@ -153,7 +153,8 @@
     "resources": {
       "system": "",
       "perServer": "",
-      "average": ""
+      "average": "",
+      "total": ""
     },
     "unknownLocation": "",
     "unknownQuality": "",
@@ -833,6 +834,9 @@
   },
   "activity": {
     "playsOverTime": "Vizionări în timp",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Stream-uri Concurente",
     "engagementBreakdown": "Defalcare angajament",
     "howUsersEngage": "Modul în care utilizatorii interacționează cu conținutul",
@@ -2594,7 +2598,16 @@
     "dailyUsageDesc": "Media ratei de biți și a numărului de sesiuni în timp",
     "noData": "Nu sunt disponibile date despre lățimea benzii",
     "topPeopleTitle": "",
-    "topPeopleCaption": ""
+    "topPeopleCaption": "",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Nicio activitate încă",

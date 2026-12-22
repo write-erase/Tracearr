@@ -155,7 +155,8 @@
     "resources": {
       "system": "System",
       "perServer": "na serwer",
-      "average": "Średnio:"
+      "average": "Średnio:",
+      "total": ""
     },
     "unknownLocation": "Nieznana lokalizacja",
     "unknownQuality": "Nieznana jakość",
@@ -872,6 +873,9 @@
   },
   "activity": {
     "playsOverTime": "Odtworzenia w czasie",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Równoległe strumienie",
     "engagementBreakdown": "Podział zaangażowania",
     "howUsersEngage": "Jak użytkownicy angażują się w treści",
@@ -2661,7 +2665,16 @@
     "dailyUsageDesc": "Średni bitrate i liczba sesji w czasie.",
     "noData": "Brak dostępnych danych o przepustowości",
     "topPeopleTitle": "Osoby według danych",
-    "topPeopleCaption": "Pierwsza piątka w tym okresie"
+    "topPeopleCaption": "Pierwsza piątka w tym okresie",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Brak aktywności",

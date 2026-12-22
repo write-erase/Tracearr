@@ -1,5 +1,23 @@
 # Tracearr Fork Information
 
+## December 21, 2026 — Connor's latest main merged: 3.4.0 beta 1 charts
+
+This brings in Connor's latest `main` (up to `c9c2b7bc`, tagged v3.4.0-beta.1), fifteen commits
+after the December 19 merge. Most of it reworks the charts. Activity gets an Hours Over Time chart
+next to Plays Over Time, linked on hover, and Plays Over Time can size its buckets to the range.
+Bandwidth shows the peak combined bitrate and the hours spent at each bitrate. Concurrent streams
+and peak bitrate now count every stream running through a bucket, not only the ones that start in
+it.
+
+The live stat cards on the dashboard share one card layout, which keeps the averages inside the
+card. That is the same problem this fork had fixed on its own, so Connor's version replaces the
+fork's. The fork keeps its 11px legend on the bandwidth and server resource charts, so server names
+wrap instead of paging. The rest are Crowdin translations and refreshed lockfiles.
+
+The fork's Live TV stays in Activity. Concurrent streams count Live TV sessions, and the plays
+filter still accepts `live` and `track` along with Connor's `movie` and `episode`. Plays split by
+media type still draw Live TV as its own series. There are no database migrations.
+
 ## December 19, 2026 — Dev images get their own version and update notices
 
 Images built from `dev` had no version of their own: Tracearr showed them as just "dev", and they
@@ -23,7 +41,8 @@ pulling the same tag again. A dev version and a release version are never compar
 aren't told about releases and release installs aren't told about dev builds.
 
 Images built before this change have no dev version, so they still won't be told about the first
-build that has one. Every dev build after that will be.
+build that has one. Every dev build after that will be. This was confirmed on live builds: an
+install on `3.3.3-d1` was told about `3.3.3-d2`.
 
 ## December 19, 2026 — Connor's latest main merged: Redis signing key and updates
 

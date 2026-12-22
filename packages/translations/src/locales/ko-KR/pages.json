@@ -149,7 +149,8 @@
     "resources": {
       "system": "시스템",
       "perServer": "서버별",
-      "average": "평균:"
+      "average": "평균:",
+      "total": ""
     },
     "unknownLocation": "알 수 없는 위치",
     "unknownQuality": "알 수 없는 화질",
@@ -759,6 +760,9 @@
   },
   "activity": {
     "playsOverTime": "시간별 재생",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "동시 스트림",
     "engagementBreakdown": "참여도 분석",
     "howUsersEngage": "사용자가 콘텐츠를 이용하는 방식",
@@ -2464,7 +2468,16 @@
     "dailyUsageDesc": "시간에 따른 평균 비트레이트와 세션 수",
     "noData": "사용 가능한 대역폭 데이터가 없습니다",
     "topPeopleTitle": "데이터 사용량별 사용자",
-    "topPeopleCaption": "선택 기간의 상위 5명"
+    "topPeopleCaption": "선택 기간의 상위 5명",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "아직 활동이 없습니다",

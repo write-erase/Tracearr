@@ -7,8 +7,9 @@
 import { formatDistanceToNow } from 'date-fns';
 import type Highcharts from 'highcharts';
 import type { TFunction } from 'i18next';
-import { getClientTimezone, type TrendBucket } from '@tracearr/shared';
+import { getClientTimezone, type SeriesMeta, type TrendBucket } from '@tracearr/shared';
 import { getCurrentLanguage } from '@tracearr/translations';
+import { formatNumber } from './formatters';
 
 const TIME_FORMAT_STORAGE_KEY = 'tracearr_time_format';
 const DATE_REGION_STORAGE_KEY = 'tracearr_date_region';
@@ -441,6 +442,53 @@ export function formatBucketDate(
   return formatDate(x, { month: 'short', day: 'numeric', hour: 'numeric' });
 }
 
+const SERIES_DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+const SERIES_TIME: Intl.DateTimeFormatOptions = {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+};
+
+/**
+ * Tooltip heading for a bucket of a range series, from the bucket the response names. A marked
+ * bucket, one the range covers only part of, is named by the span it covers instead: the first
+ * runs from the range start to the next bucket, the last from its start to the range end.
+ */
+export function formatSeriesBucket(
+  x: number,
+  meta: SeriesMeta,
+  marked: 'first' | 'last' | null,
+  nextX: number | null,
+  t: TFunction<['common', 'pages']>
+): string {
+  if (marked === null) {
+    switch (meta.bucket) {
+      case 'hour':
+      case '6hours':
+        return formatDate(x, { month: 'short', day: 'numeric', hour: 'numeric' });
+      case 'day':
+        return formatDate(x, SERIES_DAY);
+      case 'week':
+        return t('common:labels.weekOf', { date: formatDate(x, SERIES_DAY) });
+      case 'month':
+        return formatDate(x, { month: 'long', year: 'numeric' });
+    }
+  }
+
+  const rangeEnd = Date.parse(meta.rangeEnd);
+  const from = marked === 'first' && meta.rangeStart ? Date.parse(meta.rangeStart) : x;
+  const endsAtRange = marked === 'last' || nextX === null;
+  const end = endsAtRange ? rangeEnd : nextX;
+  // A day or finer bucket covers part of one day, so its span needs the times.
+  const span =
+    meta.bucket === 'week' || meta.bucket === 'month'
+      ? { from: formatDate(from, SERIES_DAY), to: formatDate(end - 1, SERIES_DAY) }
+      : { from: formatDate(from, SERIES_TIME), to: formatDate(end, SERIES_TIME) };
+  const label = t('common:filters.dateBetween', span);
+  return endsAtRange && meta.inProgress ? `${label} ${t('common:labels.soFar')}` : label;
+}
+
 /** Datetime axis tick labels in the person's formatting locale; hours only for charts with hourly buckets. */
 export function axisDateTimeLabelFormats(
   withHours = false
@@ -561,7 +609,7 @@ export function formatWatchTime(ms: number): string {
   return `${minutes}m`;
 }
 
-const HOUR_MS = 60 * 60 * 1000;
+export const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const WEEK_MS = 7 * DAY_MS;
 
@@ -587,9 +635,17 @@ export function formatInterval(ms: number, emptyValue: string): string {
   return `${minutes / 60}h`;
 }
 
-/** Whole hours only, matching the mockup's "182h" / "36h" kpi values (no day breakdown). */
+/** Whole hours with grouped thousands, such as "182h" or "1,251h" (no day breakdown). */
 export function formatKpiHours(ms: number): string {
-  return `${Math.round(ms / HOUR_MS)}h`;
+  return `${formatNumber(Math.round(ms / HOUR_MS))}h`;
+}
+
+/** Hours and minutes with no day unit, such as "135h 12m"; minutes alone under an hour. */
+export function formatHoursMinutes(ms: number): string {
+  const totalMinutes = Math.floor(ms / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
 /**

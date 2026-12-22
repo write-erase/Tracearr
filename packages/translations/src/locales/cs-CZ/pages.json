@@ -155,7 +155,8 @@
     "resources": {
       "system": "",
       "perServer": "",
-      "average": ""
+      "average": "",
+      "total": ""
     },
     "unknownLocation": "",
     "unknownQuality": "",
@@ -872,6 +873,9 @@
   },
   "activity": {
     "playsOverTime": "Přehrání v průběhu času",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Souběžné streamy",
     "engagementBreakdown": "Rozdělení zapojení",
     "howUsersEngage": "Jak se uživatelé zapojují do obsahu",
@@ -2661,7 +2665,16 @@
     "dailyUsageDesc": "Průměrná bitrate a počet relací v průběhu času",
     "noData": "Nejsou k dispozici žádná data o šířce pásma",
     "topPeopleTitle": "",
-    "topPeopleCaption": ""
+    "topPeopleCaption": "",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Zatím žádná aktivita",

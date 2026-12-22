@@ -92,7 +92,8 @@
   },
   "time": {
     "today": "",
-    "allTime": ""
+    "allTime": "",
+    "ago": ""
   },
   "periods": {
     "last7Days": "",
@@ -113,6 +114,7 @@
     "platform": "",
     "location": "",
     "local": "",
+    "moreInfo": "",
     "ipAddress": "",
     "quality": "",
     "status": "",
@@ -159,6 +161,7 @@
     "playback": "",
     "plays": "",
     "weekOf": "",
+    "soFar": "",
     "viewers": "",
     "watchHours": "",
     "completion": "",
