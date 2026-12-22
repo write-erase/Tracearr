@@ -156,6 +156,9 @@ export function ServerBandwidthChart({
         // 11px, as before 3.2.1, so the legend wraps instead of paging (fork)
         itemStyle: { ...LEGEND_MUTED.itemStyle, fontWeight: 'normal', fontSize: '11px' },
         itemHoverStyle: LEGEND_MUTED.itemHoverStyle,
+        // Names flow on and wrap, instead of one per row when a long name such as
+        // "Channels DVR (System)" leaves no room for a second column (fork)
+        alignColumns: false,
         ...(narrow ? LIVE_STATS_NARROW_LEGEND : {}),
       },
       xAxis: liveStatsTimeAxis(Date.now() + clockSkewMs, narrow),

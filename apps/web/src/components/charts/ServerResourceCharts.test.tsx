@@ -119,6 +119,10 @@ describe('ServerResourceCharts', () => {
     const [cpu, memory] = renderedOptions.slice(-2);
     expect(seriesNames(cpu)).toEqual(['Plex', 'Channels DVR (dashboard.resources.system)']);
     expect(seriesNames(memory)).toEqual(['Plex', 'Channels DVR']);
+    // The legend flows instead of putting each name in its own row
+    expect(cpu?.legend).toMatchObject({ alignColumns: false });
+    // Its CPU average is its host CPU too, not a dash
+    expect(screen.getByText('10%')).toBeInTheDocument();
   });
 
   it('sends no responsive rules', () => {

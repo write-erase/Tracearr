@@ -195,6 +195,9 @@ function ResourceChart({
         // 11px, as before 3.2.1: at 12px the server names wrap to a third row and the legend pages (fork)
         itemStyle: { ...LEGEND_MUTED.itemStyle, fontWeight: 'normal', fontSize: '11px' },
         itemHoverStyle: LEGEND_MUTED.itemHoverStyle,
+        // Names flow on and wrap, instead of one per row when a long name such as
+        // "Channels DVR (System)" leaves no room for a second column (fork)
+        alignColumns: false,
         ...(narrow ? LIVE_STATS_NARROW_LEGEND : {}),
       },
       xAxis: liveStatsTimeAxis(Date.now() + clockSkewMs, narrow),
@@ -264,7 +267,8 @@ function ResourceChart({
       averages={
         isMulti ? (
           plotted.map((s) => {
-            const values = s.data.map((p) => p[processKey]).filter((v): v is number => v != null);
+            // The same figure the line draws: host CPU for a fork server with no process CPU
+            const values = s.data.map((p) => p[s.key]).filter((v): v is number => v != null);
             const avg =
               values.length > 0
                 ? Math.round(values.reduce((sum, v) => sum + v, 0) / values.length)
