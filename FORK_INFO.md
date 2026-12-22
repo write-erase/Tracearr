@@ -1,5 +1,17 @@
 # Tracearr Fork Information
 
+## December 21, 2026 — tofa: live channel logos on the Now Playing card
+
+A tofa live channel showed "No image" on its Now Playing card, though tofa names a logo for it.
+tofa keeps the logos of channels from a playlist source, such as Dispatcharr, under
+`/cache/images/live-sources/<source id>/`. The image proxy only fetched tofa cache images one folder
+deep, from folders named with letters only, so it refused them.
+
+The proxy now also fetches those logos, with the server's key, and only a file directly under a
+source's id. The card shows the channel's logo, with the programme tofa reports as its title. A
+live tofa card still has no progress bar. tofa lists a programme's start and end only in its guide,
+which an API key can't read.
+
 ## December 19, 2026 — Dev images get their own version and update notices
 
 Images built from `dev` had no version of their own: Tracearr showed them as just "dev", and they
@@ -23,7 +35,8 @@ pulling the same tag again. A dev version and a release version are never compar
 aren't told about releases and release installs aren't told about dev builds.
 
 Images built before this change have no dev version, so they still won't be told about the first
-build that has one. Every dev build after that will be.
+build that has one. Every dev build after that will be. This was confirmed on live builds: an
+install on `3.3.3-d1` was told about `3.3.3-d2`.
 
 ## December 19, 2026 — Connor's latest main merged: Redis signing key and updates
 
