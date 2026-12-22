@@ -1633,6 +1633,26 @@ describe('buildUpstreamRequest', () => {
     });
   });
 
+  it("fetches a tofa live channel's logo from its server with the key (fork)", () => {
+    const tofa = { type: 'tofa', url: 'http://tofa.local:33333', token: 'tofa-key' } as never;
+    const logo =
+      '/cache/images/live-sources/cd29089c-d0d5-4e28-b6f9-4da7d9453b9f/8331b06b-b9b0-c7ad1549.png';
+    expect(buildUpstreamRequest(tofa, logo)).toEqual({
+      imageUrl: `http://tofa.local:33333${logo}`,
+      headers: { Accept: 'image/*', Authorization: 'Bearer tofa-key' },
+    });
+  });
+
+  it.each([
+    '/cache/images/live-sources/../../api/v1/users',
+    '/cache/images/live-sources/cd29089c/../../../api/v1/users.png',
+    '/cache/images/live-sources/cd29089c/logo.png/extra',
+    '/cache/images/live-sources/not_an_id/logo.png',
+  ])('rejects a tofa live logo path outside the logo route (fork): %s', (path) => {
+    const tofa = { type: 'tofa', url: 'http://tofa.local:33333', token: 'tofa-key' } as never;
+    expect(() => buildUpstreamRequest(tofa, path)).toThrow(SsrfBlockedError);
+  });
+
   it("fetches a tofa upload from tofa's cloud over https, without the key", () => {
     const tofa = { type: 'tofa', url: 'http://tofa.local:33333', token: 'tofa-key' } as never;
     expect(buildUpstreamRequest(tofa, 'https://api.tofa.tv/avatars/a.png')).toEqual({
