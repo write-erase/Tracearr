@@ -1,5 +1,27 @@
 # Tracearr Fork Information
 
+## December 23, 2026 — Release v3.4.0-r1
+
+Built on Connor's 3.4.0, released today, which #114 merged. Since 3.3.3-r1:
+
+- Activity gets an Hours Over Time chart, and Bandwidth shows the peak combined bitrate and the
+  hours spent at each bitrate. The fork's Live TV keeps its own series in Activity (#114).
+- Automations gain a played for trigger, a media added trigger that waits and sends one message per
+  season, and a template that stops streams left playing. Violation and automation webhooks carry
+  the stream in `data.session` (#114).
+- The supervised image pins PostgreSQL 15.20 next to TimescaleDB 2.28.5, so scheduled jobs keep
+  working (#114).
+- On the dashboard, Channels DVR's CPU average shows its host CPU, and the live chart legends wrap
+  instead of giving each server its own row (#114).
+- tofa live channels show their logo on the Now Playing card (#113).
+- Dev images carry their own version, such as `3.4.0-d1`, and tell dev installs about newer dev
+  builds (#110, #111, #112, #114).
+
+There are no new database migrations since 3.3.3-r1, so going back to it needs no restore. The full
+test suite passed, integration tests included. The charts, legends and automation rule builder were
+checked in a local build, and a fresh supervised image started cleanly. The README's pinned example
+is `3.4.0-r1`.
+
 ## December 23, 2026 — Dev images move to an upstream version before the fork releases it
 
 Dev images were numbered after the newest fork release, so a dev build with Connor's 3.4.0 merged
