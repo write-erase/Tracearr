@@ -92,7 +92,8 @@
   },
   "time": {
     "today": "Vandaag",
-    "allTime": "Altijd"
+    "allTime": "Altijd",
+    "ago": ""
   },
   "periods": {
     "last7Days": "Afgelopen 7 dagen",
@@ -113,6 +114,7 @@
     "platform": "",
     "location": "Locatie",
     "local": "",
+    "moreInfo": "",
     "ipAddress": "IP-adres",
     "quality": "Kwaliteit",
     "status": "",
@@ -159,6 +161,7 @@
     "playback": "",
     "plays": "",
     "weekOf": "",
+    "soFar": "",
     "viewers": "",
     "watchHours": "",
     "completion": "",

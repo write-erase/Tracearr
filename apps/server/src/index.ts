@@ -175,6 +175,11 @@ import {
 } from './services/notifications/destinationsMigration.js';
 import { initKillQueue, startKillWorker, shutdownKillQueue } from './jobs/killQueue.js';
 import {
+  initMediaAnnounceQueue,
+  startMediaAnnounceWorker,
+  shutdownMediaAnnounceQueue,
+} from './jobs/mediaAnnounceQueue.js';
+import {
   initImportQueue,
   startImportWorker,
   shutdownImportQueue,
@@ -254,6 +259,7 @@ import { reconcileDeviceMutes } from './services/pushDelivery.js';
 import { initPushRateLimiter } from './services/pushRateLimiter.js';
 import { initializeV2Rules } from './services/automations/v2Integration.js';
 import { rehydratePauseWakes, stopPauseWakes } from './services/automations/wakes/pauseWakes.js';
+import { rehydratePlayWakes, stopPlayWakes } from './services/automations/wakes/playWakes.js';
 import { processPushReceipts, pushNotificationService } from './services/pushNotification.js';
 import { cleanupMobileTokens } from './jobs/cleanupMobileTokens.js';
 import { db, checkDatabaseConnection } from './db/client.js';
@@ -706,6 +712,7 @@ async function buildApp() {
     stopSSEProcessor();
     stopDispatcharrRealtimeProcessor();
     stopPauseWakes();
+    stopPlayWakes();
     stopPluginUpdateChecker();
     stopServerUpdateChecker();
     stopChannelsDvrAlertMonitor();
@@ -996,6 +1003,7 @@ async function initializeServices(app: FastifyInstance) {
   try {
     initNotificationQueue(redisUrl);
     initKillQueue(redisUrl);
+    initMediaAnnounceQueue(redisUrl);
   } catch (err) {
     app.log.error({ err }, 'Failed to initialize notification queue');
   }
@@ -1098,6 +1106,7 @@ async function initializeServices(app: FastifyInstance) {
   try {
     startNotificationWorker();
     startKillWorker();
+    startMediaAnnounceWorker();
     pushReceiptInterval = setInterval(
       () => {
         processPushReceipts().catch((err: unknown) => {
@@ -1361,6 +1370,7 @@ async function shutdownQueues(app: FastifyInstance): Promise<void> {
   await Promise.all([
     shutdownNotificationQueue(),
     shutdownKillQueue(),
+    shutdownMediaAnnounceQueue(),
     shutdownImportQueue(),
     shutdownMaintenanceQueue(),
     shutdownLibrarySyncQueue(),
@@ -1555,6 +1565,12 @@ async function initializePostListen(app: FastifyInstance) {
       app.log.error({ err }, 'Failed to rehydrate pause wakes');
     }
 
+    try {
+      await rehydratePlayWakes();
+    } catch (err) {
+      app.log.error({ err }, 'Failed to rehydrate play wakes');
+    }
+
     // One bounded pass per leadership term; nothing else sweeps these rows.
     void backfillMissingServerIdentifiers(app.log)
       .then((filled) => {
@@ -1570,6 +1586,7 @@ async function initializePostListen(app: FastifyInstance) {
     stopSSEProcessor();
     stopDispatcharrRealtimeProcessor();
     stopPauseWakes();
+    stopPlayWakes();
     stopPluginUpdateChecker();
     stopServerUpdateChecker();
     stopChannelsDvrAlertMonitor();
@@ -1743,6 +1760,7 @@ async function start() {
         stopDispatcharrRealtimeProcessor();
         closeAllPublicEventConnections('maintenance');
         stopPauseWakes();
+        stopPlayWakes();
         stopPluginUpdateChecker();
         void sseManager
           .stop()

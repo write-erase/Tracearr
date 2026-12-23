@@ -151,7 +151,8 @@
     "resources": {
       "system": "Sistema",
       "perServer": "per servidor",
-      "average": "Mtj:"
+      "average": "Mtj:",
+      "total": ""
     },
     "unknownLocation": "Ubicació desconeguda",
     "unknownQuality": "Qualitat desconeguda",
@@ -794,6 +795,9 @@
   },
   "activity": {
     "playsOverTime": "Reproduccions al llarg del temps",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Transmissions simultànies",
     "engagementBreakdown": "Desglossament de la interacció",
     "howUsersEngage": "Com interactuen els usuaris amb el contingut",
@@ -1273,10 +1277,19 @@
         "current": "aquesta vegada",
         "total": "en total"
       },
+      "playedFor": {
+        "prefix": "",
+        "unit": "",
+        "pauseResets": ""
+      },
       "inactiveFor": {
         "prefix": "Un compte ha estat inactiu durant",
         "daysLabel": "Dies",
         "unit": "dies"
+      },
+      "mediaAdded": {
+        "prefix": "",
+        "unit": ""
       },
       "rows": {
         "toggle": "Inclou {{name}}",
@@ -1374,12 +1387,16 @@
         "sessionPaused": "es posa en pausa una transmissió",
         "sessionHeldFor": "una transmissió ha estat en pausa durant {{duration}}",
         "sessionHeldForTotal": "una transmissió ha estat en pausa durant {{duration}} en total",
+        "sessionPlayedFor": "",
+        "sessionPlayedForReset": "",
         "sessionWatched": "es considera vista una transmissió",
         "accountInactiveFor": "un compte fa {{duration}} que està inactiu",
         "accountNewDevice": "un compte reprodueix des d'un dispositiu nou",
         "accountTrustChanged": "canvia la puntuació de confiança d'un compte",
         "accountMediaDownloaded": "un compte baixa contingut multimèdia",
         "mediaAdded": "s'afegeix contingut multimèdia",
+        "mediaAddedNoWait": "",
+        "mediaAddedWait": "",
         "mediaUpgraded": "es millora contingut multimèdia",
         "serverDown": "cau un servidor",
         "serverUp": "un servidor torna a estar en línia",
@@ -2010,6 +2027,11 @@
         "description": "Atura una transmissió que ha estat en pausa més minuts dels que permeteu.",
         "keywords": "pausa inactiu afk atura finalitza allibera"
       },
+      "stop-continuous-play": {
+        "name": "",
+        "description": "",
+        "keywords": ""
+      },
       "media-added": {
         "name": "Multimèdia nou afegit",
         "description": "Avisa una destinació quan un element de la biblioteca apareix per primera vegada.",
@@ -2143,6 +2165,11 @@
           "label": "Una transmissió es queda en pausa",
           "description": "Una transmissió ha estat en pausa més temps que el nombre de minuts establert.",
           "synonyms": "pausa, inactiu, abandonat, encallat, afk"
+        },
+        "sessionPlayedFor": {
+          "label": "",
+          "description": "",
+          "synonyms": ""
         },
         "sessionWatched": {
           "description": "Una transmissió supera el llindar per considerar-la vista que s'ha establert a Configuració per al seu tipus de contingut.",
@@ -2527,7 +2554,16 @@
     "dailyUsageDesc": "Taxa de bits mitjana i nombre de sessions al llarg del temps.",
     "noData": "No hi ha dades d'amplada de banda disponibles",
     "topPeopleTitle": "Persones per dades",
-    "topPeopleCaption": "Les cinc primeres en aquest interval"
+    "topPeopleCaption": "Les cinc primeres en aquest interval",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Encara no hi ha activitat",

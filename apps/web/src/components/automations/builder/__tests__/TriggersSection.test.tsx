@@ -30,6 +30,19 @@ const held: TriggerNode = {
   params: { minutes: 30, measure: 'current' },
 };
 
+const played: TriggerNode = {
+  id: '55555555-5555-4555-8555-555555555555',
+  type: 'session.played_for',
+  enabled: true,
+  params: { minutes: 240, pauseResets: true },
+};
+
+const mediaAdded: TriggerNode = {
+  id: '44444444-4444-4444-8444-444444444444',
+  type: 'media.added',
+  enabled: true,
+};
+
 function renderSection(triggers: TriggerNode[]) {
   const dispatch = vi.fn();
   render(
@@ -141,6 +154,47 @@ describe('TriggersSection', () => {
       id: held.id,
       patch: { minutes: 90 },
     });
+  });
+
+  it('holds the played-for minutes and the pause reset in the row itself', async () => {
+    const user = userEvent.setup();
+    const { dispatch } = renderSection([played]);
+
+    expect(screen.getByLabelText('Minutes')).toHaveValue('240');
+    const reset = screen.getByRole('switch', { name: /restarts the count/ });
+    expect(reset).toBeChecked();
+
+    await user.click(reset);
+
+    expect(dispatch).toHaveBeenLastCalledWith({
+      type: 'setTriggerParam',
+      id: played.id,
+      patch: { pauseResets: false },
+    });
+  });
+
+  it('shows the default wait on a media added row that carries none', async () => {
+    const user = userEvent.setup();
+    const { dispatch } = renderSection([mediaAdded]);
+
+    const minutes = screen.getByLabelText('Minutes');
+    expect(minutes).toHaveValue('2');
+    expect(screen.getByText(/minutes for more episodes of the same show/)).toBeInTheDocument();
+
+    await user.clear(minutes);
+    await user.type(minutes, '4');
+
+    expect(dispatch).toHaveBeenLastCalledWith({
+      type: 'setTriggerParam',
+      id: mediaAdded.id,
+      patch: { waitMinutes: 4 },
+    });
+  });
+
+  it('shows a stored wait of zero rather than the default', () => {
+    renderSection([{ ...mediaAdded, params: { waitMinutes: 0 } }]);
+
+    expect(screen.getByLabelText('Minutes')).toHaveValue('0');
   });
 
   it('switches a trigger off and takes one out', async () => {

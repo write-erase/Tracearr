@@ -1,4 +1,3 @@
-
 name: Fork branch test images (dev tags)
 
 on:
@@ -56,12 +55,14 @@ jobs:
       - name: Check out branch
         uses: actions/checkout@v4
 
-      # Dev images are numbered after the newest fork release: 3.3.3-d4 is the fourth dev image
-      # published since 3.3.3. The number goes up by one per published image, read from the
-      # version label of the image `dev` points at now, and starts again at 1 when the upstream
-      # version changes. A fork-only release (3.3.3-r2) doesn't restart it: 3.3.3-d1 would read
-      # as older than 3.3.3-d4, and dev installs would never be told about it. A run whose build
-      # fails publishes nothing, so the next one reuses its number.
+      # Dev images are numbered after the Tracearr version they build on: 3.4.0-d4 is the fourth
+      # dev image published on 3.4.0. That version is the newer of the newest fork release and the
+      # newest release notes file, so dev moves to an upstream version as soon as Connor's work
+      # for it is merged, before the fork releases it. The number goes up by one per published
+      # image, read from the version label of the image `dev` points at now, and starts again at
+      # 1 when the upstream version changes. A fork-only release (3.4.0-r2) doesn't restart it:
+      # 3.4.0-d1 would read as older than 3.4.0-d4, and dev installs would never be told about
+      # it. A run whose build fails publishes nothing, so the next one reuses its number.
       - name: Work out the dev version
         id: version
         shell: bash
@@ -74,8 +75,12 @@ jobs:
             echo "No fork release tag (vX.Y.Z-rN) found" >&2
             exit 1
           fi
-          upstream="${tag#v}"
-          upstream="${upstream%-r*}"
+          released="${tag#v}"
+          released="${released%-r*}"
+          # Connor adds release-notes/X.Y.Z.json with the first work for X.Y.Z, betas included
+          notes="$(ls release-notes | sed -nE 's/^([0-9]+\.[0-9]+\.[0-9]+)\.json$/\1/p' \
+            | sort -V | tail -n1 || true)"
+          upstream="$(printf '%s\n' "$released" $notes | sort -V | tail -n1)"
 
           command -v skopeo >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq skopeo; }
           # Fails the run if GHCR can't be read: guessing would restart the count.
@@ -89,7 +94,7 @@ jobs:
           version="$upstream-d$build"
           echo "dev-version=$version" >> "$GITHUB_OUTPUT"
           echo "upstream-version=$upstream" >> "$GITHUB_OUTPUT"
-          echo "Dev version $version (newest release $tag, current dev image ${current:-none})"
+          echo "Dev version $version (newest release $tag, newest notes ${notes:-none}, current dev image ${current:-none})"
 
   build:
     name: Build ${{ matrix.variant.name }} (${{ matrix.target.arch }})

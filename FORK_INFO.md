@@ -1,5 +1,58 @@
 # Tracearr Fork Information
 
+## December 23, 2026 — Dev images move to an upstream version before the fork releases it
+
+Dev images were numbered after the newest fork release, so a dev build with Connor's 3.4.0 merged
+would still have been a 3.3.3 dev version until the fork released 3.4.0-r1. The dev workflow now
+also reads the newest file in `release-notes/`, which Connor adds with the first work on a version.
+A dev image takes whichever of the two is newer, so this merge's first dev image is `3.4.0-d1`.
+
+Installs on a 3.3.3 dev version are told about it, because a newer upstream version counts as newer
+whatever the build number. Releasing 3.4.0-r1 later doesn't restart the count.
+
+## December 23, 2026 — Connor's 3.4.0 merged: charts and automations
+
+This brings in Connor's 3.4.0 (`4f872ca0`), thirty-three commits after the December 19 merge. Most
+of it reworks the charts or adds to automations. The rest are Crowdin translations, refreshed
+lockfiles and dependency updates, and there are no database migrations.
+
+The supervised image pins PostgreSQL 15.20 next to TimescaleDB 2.28.5, the first TimescaleDB that
+keeps scheduled jobs working on that PostgreSQL. The fork's loader pin and npm removal stay as they
+were. Node moves to 26.15.1, pnpm to 12.30.1, Redis to 8.12.2 and Tailscale to 1.106.6. A fresh
+supervised image built from this merge started cleanly, with PostgreSQL, Redis and Tracearr up.
+
+Activity gets an Hours Over Time chart next to Plays Over Time, linked on hover, and Plays Over Time
+can size its buckets to the range. Bandwidth shows the peak combined bitrate and the hours spent at
+each bitrate. Concurrent streams and peak bitrate now count every stream running through a bucket,
+not only the ones that start in it.
+
+The live stat cards on the dashboard share one card layout, which keeps the averages inside the
+card. That is the same problem this fork had fixed on its own, so Connor's version replaces the
+fork's. The fork keeps its 11px legend on the bandwidth and server resource charts, and lets the
+names flow on and wrap. Connor's legend gives each name a column as wide as the longest one, so on
+the CPU card "Channels DVR (System)" put every server on its own row.
+
+Connor's new averages row read each server's process CPU, so Channels DVR, which reports none,
+showed a dash. It now shows the host CPU that its line draws.
+
+The fork's Live TV stays in Activity. Concurrent streams count Live TV and music sessions, as they
+did before, where Connor's leave music out. The plays filter still accepts `live` and `track` along
+with Connor's `movie` and `episode`. Plays split by media type still draw Live TV as its own series.
+
+The media added trigger now waits a few minutes, two by default and up to five, and sends one
+message per season instead of one per episode. Its wait is a setting on the trigger, like the
+fork's DVR disk alerts carry a free space percentage. Both kinds of trigger now sit side by side in
+the automation schema, the rule builder and the rule descriptions. Templates find each trigger by
+its type, as Connor's new code does, instead of by the fork's fixed order.
+
+A new played for trigger fires once someone has played for a set number of minutes without a break,
+with an option for whether a pause resets the count. It joins the fork's disk alerts in the list of
+triggers that carry settings. A new template stops streams left playing, and violation and
+automation webhooks now carry the stream in `data.session`.
+
+Connor moved the columns a violation reads from its related sessions into one shared list. The
+fork adds its Dispatcharr device id on top, so violation details still name Dispatcharr devices.
+
 ## December 21, 2026 — tofa: live channel logos on the Now Playing card
 
 A tofa live channel showed "No image" on its Now Playing card, though tofa names a logo for it.

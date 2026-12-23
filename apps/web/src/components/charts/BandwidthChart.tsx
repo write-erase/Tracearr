@@ -1,23 +1,30 @@
 import { useMemo, useRef } from 'react';
-import Highcharts from 'highcharts';
-import { HighchartsReact } from 'highcharts-react-official';
+import type Highcharts from 'highcharts';
+import type { HighchartsReact } from 'highcharts-react-official';
 import {
   BANDWIDTH_STATS_CONFIG,
   liveStatsRetentionSeconds,
   type ServerBandwidthDataPoint,
 } from '@tracearr/shared';
 import {
+  LIVE_STATS_NARROW_LEGEND,
   liveStatsTimeAxis,
   nearestPoints,
+  useIsNarrow,
   useSlidingWindow,
   zeroFillSeconds,
 } from './liveStatsAxis';
-import { ChartSkeleton } from '@/components/ui/skeleton';
 import { formatDuration } from '@/lib/dateFormat';
-import { ChartEmpty } from './ChartEmpty';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { LIVE_CHART_HEIGHT, LiveStatAverage, LiveStatCard } from './LiveStatCard';
 import { ArrowUpDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  AXIS_LABEL_STYLE,
+  baseChartOptions,
+  LEGEND_MUTED,
+  NO_TITLE,
+  TOOLTIP_SURFACE,
+} from './chartUtils';
 
 const COLORS = {
   local: 'oklch(var(--chart-2))',
@@ -40,12 +47,9 @@ function formatBitsPerSecond(bps: number): string {
   return `${value.toFixed(value < 10 ? 1 : 0)} ${units[i]}`;
 }
 
-// In highcharts-react's effect deps - inline literals would update per render
-const UPDATE_ARGS: [boolean, boolean, boolean] = [true, true, false];
-// No height: the chart sets its own (180px). A 100% height resolves against the card's stretched
-// content in a dashboard grid row, which includes the average chips below the chart, so the
-// chips were pushed out past the card's bottom edge once they wrapped (fork).
-const CONTAINER_PROPS = { style: { width: '100%' } };
+function averageLabel(bps: number | null): string {
+  return bps !== null ? formatBitsPerSecond(bps) : '\u2014';
+}
 
 export interface BandwidthMultiSeries {
   serverId: string;
@@ -73,8 +77,10 @@ export function ServerBandwidthChart({
   multiSeries,
   clockSkewMs = 0,
 }: ServerBandwidthChartProps) {
-  const { t } = useTranslation(['pages']);
+  const { t } = useTranslation(['pages', 'common']);
   const chartRef = useRef<HighchartsReact.RefObject | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const narrow = useIsNarrow(containerRef);
 
   useSlidingWindow(chartRef, clockSkewMs);
 
@@ -113,7 +119,7 @@ export function ServerBandwidthChart({
       series = [
         {
           type: 'area',
-          name: 'Local',
+          name: t('common:labels.local'),
           data: bpsSeries(data, (p) => p.lanBytes),
           color: COLORS.local,
           fillColor: {
@@ -126,7 +132,7 @@ export function ServerBandwidthChart({
         },
         {
           type: 'area',
-          name: 'Remote',
+          name: t('history.filters.remote'),
           data: bpsSeries(data, (p) => p.wanBytes),
           color: COLORS.remote,
           fillColor: {
@@ -141,34 +147,25 @@ export function ServerBandwidthChart({
     }
 
     return {
-      chart: {
-        type: 'area',
-        height: 180,
-        backgroundColor: 'transparent',
-        style: { fontFamily: 'inherit' },
-        spacing: [0, 10, 15, 10],
-        reflow: true,
-      },
-      title: { text: undefined },
-      credits: { enabled: false },
+      ...baseChartOptions({ type: 'area', height: LIVE_CHART_HEIGHT, spacing: [0, 10, 15, 10] }),
       legend: {
         enabled: true,
         align: 'left',
         verticalAlign: 'top',
         floating: false,
-        itemStyle: {
-          color: 'oklch(var(--muted-foreground))',
-          fontWeight: 'normal',
-          // 11px, as before 3.2.1, so the legend wraps instead of paging (fork)
-          fontSize: '11px',
-        },
-        itemHoverStyle: { color: 'oklch(var(--foreground))' },
+        // 11px, as before 3.2.1, so the legend wraps instead of paging (fork)
+        itemStyle: { ...LEGEND_MUTED.itemStyle, fontWeight: 'normal', fontSize: '11px' },
+        itemHoverStyle: LEGEND_MUTED.itemHoverStyle,
+        // Names flow on and wrap, instead of one per row when a long name such as
+        // "Channels DVR (System)" leaves no room for a second column (fork)
+        alignColumns: false,
+        ...(narrow ? LIVE_STATS_NARROW_LEGEND : {}),
       },
-      xAxis: liveStatsTimeAxis(Date.now() + clockSkewMs),
+      xAxis: liveStatsTimeAxis(Date.now() + clockSkewMs, narrow),
       yAxis: {
-        title: { text: undefined },
+        title: NO_TITLE,
         labels: {
-          style: { color: 'oklch(var(--muted-foreground))', fontSize: '12px' },
+          style: { ...AXIS_LABEL_STYLE, fontSize: '12px' },
           formatter: function () {
             return formatBitsPerSecond(this.value as number);
           },
@@ -192,9 +189,8 @@ export function ServerBandwidthChart({
         },
       },
       tooltip: {
-        backgroundColor: 'oklch(var(--popover))',
-        borderColor: 'oklch(var(--border))',
-        style: { color: 'oklch(var(--popover-foreground))', fontSize: '12px' },
+        ...TOOLTIP_SURFACE,
+        style: { ...TOOLTIP_SURFACE.style, fontSize: '12px' },
         formatter: function () {
           const matched = nearestPoints(this);
           const secsAgo = Math.max(
@@ -202,7 +198,11 @@ export function ServerBandwidthChart({
             Math.round((Date.now() + clockSkewMs - Number(this.x)) / 1000)
           );
           const timeLabel =
-            secsAgo === 0 ? 'Now' : `${formatDuration(secsAgo * 1000, { style: 'compact' })} ago`;
+            secsAgo === 0
+              ? t('library.charts.storage.now')
+              : t('common:time.ago', {
+                  age: formatDuration(secsAgo * 1000, { style: 'compact' }),
+                });
 
           const rows = matched
             .map(
@@ -214,104 +214,56 @@ export function ServerBandwidthChart({
 
           return (
             `<span style="color:oklch(var(--muted-foreground))">${timeLabel}</span><br/>` +
-            `${rows}<br/><br/>Total \u2014 <b>${formatBitsPerSecond(total)}</b>`
+            `${rows}<br/><br/>${t('dashboard.resources.total')} \u2014 <b>${formatBitsPerSecond(total)}</b>`
           );
         },
       },
       series,
-      responsive: {
-        rules: [
-          {
-            condition: { maxWidth: 400 },
-            chartOptions: {
-              legend: { align: 'center', layout: 'horizontal', itemStyle: { fontSize: '10px' } },
-              xAxis: liveStatsTimeAxis(Date.now() + clockSkewMs, true),
-            },
-          },
-        ],
-      },
     };
-  }, [data, multiSeries, isMulti, hasData, clockSkewMs]);
+  }, [data, multiSeries, isMulti, hasData, clockSkewMs, narrow, t]);
 
   // Convert byte averages to bits per second for display
   const avgLocalBps = averages ? averages.local * 8 : null;
   const avgRemoteBps = averages ? averages.remote * 8 : null;
 
-  const cardTitle = (
-    <CardTitle className="flex items-center gap-2 text-sm font-medium">
-      <ArrowUpDown className="h-4 w-4" />
-      {t('dashboard.bandwidth')}
-    </CardTitle>
-  );
-
-  if (isLoading) {
-    return (
-      <Card>
-        <CardHeader>{cardTitle}</CardHeader>
-        <CardContent>
-          <ChartSkeleton height={180} />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!hasData) {
-    return (
-      <Card>
-        <CardHeader>{cardTitle}</CardHeader>
-        <CardContent>
-          <ChartEmpty height={180} message="No data available" />
-        </CardContent>
-      </Card>
-    );
-  }
-
   return (
-    <Card>
-      <CardHeader>{cardTitle}</CardHeader>
-      <CardContent>
-        <HighchartsReact
-          ref={chartRef}
-          highcharts={Highcharts}
-          options={chartOptions}
-          updateArgs={UPDATE_ARGS}
-          containerProps={CONTAINER_PROPS}
-        />
-        <div className="text-muted-foreground mt-1 flex flex-wrap justify-end gap-4 pr-2 text-xs">
-          {isMulti ? (
-            multiSeries.map((s) => (
-              <span key={s.serverId}>
-                <span style={{ color: s.color }}>{'\u25CF'}</span> Avg:{' '}
-                <span className="text-foreground font-medium">
-                  {s.data.length > 0
-                    ? formatBitsPerSecond(
-                        s.data.reduce(
-                          (sum, p) => sum + ((p.lanBytes + p.wanBytes) * 8) / p.timespan,
-                          0
-                        ) / s.data.length
-                      )
-                    : '\u2014'}
-                </span>
-              </span>
-            ))
-          ) : (
-            <>
-              <span>
-                <span style={{ color: COLORS.remote }}>{'\u25CF'}</span> Avg:{' '}
-                <span className="text-foreground font-medium">
-                  {avgRemoteBps !== null ? formatBitsPerSecond(avgRemoteBps) : '\u2014'}
-                </span>
-              </span>
-              <span>
-                <span style={{ color: COLORS.local }}>{'\u25CF'}</span> Avg:{' '}
-                <span className="text-foreground font-medium">
-                  {avgLocalBps !== null ? formatBitsPerSecond(avgLocalBps) : '\u2014'}
-                </span>
-              </span>
-            </>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+    <LiveStatCard
+      title={
+        <>
+          <ArrowUpDown className="h-4 w-4" />
+          {t('dashboard.bandwidth')}
+        </>
+      }
+      isLoading={isLoading}
+      hasData={hasData}
+      emptyMessage={t('common:empty.noData')}
+      chartRef={chartRef}
+      containerRef={containerRef}
+      narrow={narrow}
+      options={chartOptions}
+      averages={
+        isMulti ? (
+          multiSeries.map((s) => (
+            <LiveStatAverage
+              key={s.serverId}
+              color={s.color}
+              value={averageLabel(
+                s.data.length > 0
+                  ? s.data.reduce(
+                      (sum, p) => sum + ((p.lanBytes + p.wanBytes) * 8) / p.timespan,
+                      0
+                    ) / s.data.length
+                  : null
+              )}
+            />
+          ))
+        ) : (
+          <>
+            <LiveStatAverage color={COLORS.remote} value={averageLabel(avgRemoteBps)} />
+            <LiveStatAverage color={COLORS.local} value={averageLabel(avgLocalBps)} />
+          </>
+        )
+      }
+    />
   );
 }
