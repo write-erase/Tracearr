@@ -155,7 +155,8 @@
     "resources": {
       "system": "Система",
       "perServer": "по серверам",
-      "average": "Сред.:"
+      "average": "Сред.:",
+      "total": ""
     },
     "unknownLocation": "Неизвестное местоположение",
     "unknownQuality": "Неизвестное качество",
@@ -872,6 +873,9 @@
   },
   "activity": {
     "playsOverTime": "Просмотры с течением времени",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Одновременные потоки",
     "engagementBreakdown": "Разбивка участия",
     "howUsersEngage": "Как пользователи взаимодействуют с контентом",
@@ -1365,10 +1369,19 @@
         "current": "в этот раз",
         "total": "в сумме"
       },
+      "playedFor": {
+        "prefix": "",
+        "unit": "",
+        "pauseResets": ""
+      },
       "inactiveFor": {
         "prefix": "Аккаунт неактивен уже",
         "daysLabel": "Дни",
         "unit": "дн."
+      },
+      "mediaAdded": {
+        "prefix": "",
+        "unit": ""
       },
       "rows": {
         "toggle": "Включить {{name}}",
@@ -1476,12 +1489,16 @@
         "sessionPaused": "поток приостановлен",
         "sessionHeldFor": "поток приостановлен уже {{duration}}",
         "sessionHeldForTotal": "поток приостановлен в сумме {{duration}}",
+        "sessionPlayedFor": "",
+        "sessionPlayedForReset": "",
         "sessionWatched": "поток засчитан как просмотренный",
         "accountInactiveFor": "аккаунт неактивен уже {{duration}}",
         "accountNewDevice": "аккаунт воспроизводит с нового устройства",
         "accountTrustChanged": "меняется балл доверия аккаунта",
         "accountMediaDownloaded": "аккаунт скачивает медиа",
         "mediaAdded": "добавлено медиа",
+        "mediaAddedNoWait": "",
+        "mediaAddedWait": "",
         "mediaUpgraded": "медиа обновлено",
         "serverDown": "сервер отключается",
         "serverUp": "сервер снова работает",
@@ -2116,6 +2133,11 @@
         "description": "Останавливать поток, который стоит на паузе дольше заданного числа минут.",
         "keywords": "пауза простой afk остановить завершить освободить"
       },
+      "stop-continuous-play": {
+        "name": "",
+        "description": "",
+        "keywords": ""
+      },
       "media-added": {
         "name": "Добавлено новое медиа",
         "description": "Сообщать в канал доставки, когда элемент библиотеки появляется впервые.",
@@ -2249,6 +2271,11 @@
           "label": "Поток стоит на паузе",
           "description": "Поток стоит на паузе дольше заданного числа минут.",
           "synonyms": "пауза, простой, брошен, завис, afk"
+        },
+        "sessionPlayedFor": {
+          "label": "",
+          "description": "",
+          "synonyms": ""
         },
         "sessionWatched": {
           "description": "Поток преодолевает порог просмотра, заданный в настройках для его типа медиа.",
@@ -2661,7 +2688,16 @@
     "dailyUsageDesc": "Средний битрейт и число сессий со временем.",
     "noData": "Нет доступных данных о пропускной способности",
     "topPeopleTitle": "Люди по объёму данных",
-    "topPeopleCaption": "Первые пять за этот период"
+    "topPeopleCaption": "Первые пять за этот период",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Нет активности",

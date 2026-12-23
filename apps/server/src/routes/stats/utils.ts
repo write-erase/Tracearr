@@ -5,7 +5,7 @@
  * and TimescaleDB aggregate availability checking.
  */
 
-import { TIME_MS } from '@tracearr/shared';
+import { SERIES_BUCKETS, TIME_MS, type SeriesBucket } from '@tracearr/shared';
 import { sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { getTimescaleStatus } from '../../db/timescale.js';
@@ -283,4 +283,79 @@ export function buildDateRangeFilter(range: DateRange, includeEndBound = false):
 
   // Preset period: only lower bound (end is always "now")
   return sql` AND started_at >= ${range.start}`;
+}
+
+/**
+ * Get bucket interval based on the requested period.
+ * Returns interval string for TimescaleDB time_bucket().
+ */
+export function getBucketInterval(period: string): string {
+  switch (period) {
+    case 'day':
+      return '1 hour';
+    case 'week':
+      return '6 hours';
+    case 'month':
+    case 'year':
+      return '1 day';
+    case 'all':
+    default:
+      return '1 week';
+  }
+}
+
+export const SERIES_BUCKET_INTERVAL: Record<SeriesBucket, string> = {
+  hour: '1 hour',
+  '6hours': '6 hours',
+  day: '1 day',
+  week: '1 week',
+  month: '1 month',
+};
+
+/** The SeriesBucket an interval from getBucketInterval or peakBucketInterval stands for. */
+export function seriesBucketOf(bucketInterval: string): SeriesBucket {
+  const bucket = SERIES_BUCKETS.find((key) => SERIES_BUCKET_INTERVAL[key] === bucketInterval);
+  if (!bucket) throw new Error(`No series bucket for interval ${bucketInterval}`);
+  return bucket;
+}
+
+/**
+ * The bucket a series of peaks is drawn in: hours up to a day, 6 hours up to a week, else days.
+ * Days are rounded like rangeBucket's.
+ */
+export function peakBucketInterval(range: DateRange): string {
+  const days =
+    range.start && Math.round((range.end.getTime() - range.start.getTime()) / TIME_MS.DAY);
+  if (days === null) return SERIES_BUCKET_INTERVAL.day;
+  if (days <= 1) return SERIES_BUCKET_INTERVAL.hour;
+  if (days <= 7) return SERIES_BUCKET_INTERVAL['6hours'];
+  return SERIES_BUCKET_INTERVAL.day;
+}
+
+const BAND_STEPS_MBPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500];
+const MAX_BANDS = 10;
+
+/** The narrowest band width, in kbps, that fits `maxKbps` into at most ten bands. */
+export function bandStepKbps(maxKbps: number): number {
+  const fits = (stepKbps: number) => Math.ceil(maxKbps / stepKbps) <= MAX_BANDS;
+  const step = BAND_STEPS_MBPS.map((mbps) => mbps * 1000).find(fits);
+  return step ?? Math.ceil(maxKbps / MAX_BANDS / 1_000_000) * 1_000_000;
+}
+
+/** The trend bucket for a range of `days`; an all-time range (null) draws months. */
+export function bucketForDays(days: number | null): 'day' | 'week' | 'month' {
+  if (days === null) return 'month';
+  return days <= 31 ? 'day' : days <= 183 ? 'week' : 'month';
+}
+
+/**
+ * The bucket for a series sized to its range. Days are rounded, so a range of whole local days
+ * that crosses a DST change keeps its length.
+ */
+export function rangeBucket(period: StatsPeriod, range: DateRange): SeriesBucket {
+  if (period === 'day') return 'hour';
+  if (period === 'week') return '6hours';
+  return bucketForDays(
+    range.start && Math.round((range.end.getTime() - range.start.getTime()) / TIME_MS.DAY)
+  );
 }

@@ -92,7 +92,8 @@
   },
   "time": {
     "today": "اليوم",
-    "allTime": "كل الوقت"
+    "allTime": "كل الوقت",
+    "ago": ""
   },
   "periods": {
     "last7Days": "آخر 7 أيام",
@@ -113,6 +114,7 @@
     "platform": "المنصة",
     "location": "الموقع",
     "local": "",
+    "moreInfo": "",
     "ipAddress": "عنوان IP",
     "quality": "الجودة",
     "status": "الحالة",
@@ -159,6 +161,7 @@
     "playback": "",
     "plays": "",
     "weekOf": "",
+    "soFar": "",
     "viewers": "",
     "watchHours": "",
     "completion": "",

@@ -153,7 +153,8 @@
     "resources": {
       "system": "System",
       "perServer": "per server",
-      "average": "Avg:"
+      "average": "Avg:",
+      "total": "Total"
     },
     "unknownLocation": "Unknown location",
     "unknownQuality": "Unknown quality",
@@ -908,6 +909,9 @@
   },
   "activity": {
     "playsOverTime": "Plays Over Time",
+    "hoursOverTime": "Hours Over Time",
+    "totalHours": "{{value}} total",
+    "perPlay": "{{value}} per play",
     "concurrentStreams": "Concurrent Streams",
     "engagementBreakdown": "Engagement Breakdown",
     "howUsersEngage": "How users engage with content",
@@ -1418,10 +1422,19 @@
         "current": "this time",
         "total": "in total"
       },
+      "playedFor": {
+        "prefix": "A viewer has played for",
+        "unit": "minutes without a break",
+        "pauseResets": "A pause of a minute or more restarts the count"
+      },
       "inactiveFor": {
         "prefix": "An account has been inactive for",
         "daysLabel": "Days",
         "unit": "days"
+      },
+      "mediaAdded": {
+        "prefix": "Media is added. Wait",
+        "unit": "minutes for more episodes of the same show"
       },
       "rows": {
         "toggle": "Include {{name}}",
@@ -1530,12 +1543,16 @@
         "sessionPaused": "a stream is paused",
         "sessionHeldFor": "a stream has been paused for {{duration}}",
         "sessionHeldForTotal": "a stream has been paused for {{duration}} in total",
+        "sessionPlayedFor": "a viewer has played for {{duration}} without a break",
+        "sessionPlayedForReset": "a viewer has played for {{duration}} without a break or a pause of a minute or more",
         "sessionWatched": "a stream counts as watched",
         "accountInactiveFor": "an account has been inactive for {{duration}}",
         "accountNewDevice": "an account plays from a new device",
         "accountTrustChanged": "an account's trust score changes",
         "accountMediaDownloaded": "an account downloads media",
         "mediaAdded": "media is added",
+        "mediaAddedNoWait": "media is added, without holding the messages",
+        "mediaAddedWait": "media is added, after waiting {{duration}} for more episodes of the same show",
         "mediaUpgraded": "media is upgraded",
         "serverDown": "a server goes down",
         "serverUp": "a server comes back up",
@@ -2175,6 +2192,11 @@
         "description": "Stop a stream that has sat paused past the minutes you allow.",
         "keywords": "pause idle afk stop kill terminate reclaim"
       },
+      "stop-continuous-play": {
+        "name": "Stop streams left playing",
+        "description": "Stop a stream once its viewer has played past the minutes you allow without a break.",
+        "keywords": "binge marathon asleep still watching left on stop kill terminate"
+      },
       "media-added": {
         "name": "New media added",
         "description": "Tell a destination when a library item shows up for the first time.",
@@ -2348,6 +2370,11 @@
           "label": "A stream sits paused",
           "description": "A stream has been paused longer than the set number of minutes.",
           "synonyms": "pause, idle, abandoned, stuck, afk"
+        },
+        "sessionPlayedFor": {
+          "label": "A viewer plays without a break",
+          "description": "A viewer has played back to back on one device longer than the set number of minutes.",
+          "synonyms": "binge, marathon, asleep, still watching, left on, continuous"
         },
         "sessionWatched": {
           "description": "A stream passes the watched threshold set in Settings for its media type.",
@@ -2781,7 +2808,17 @@
     "dailyUsageDesc": "Average bitrate and session count over time.",
     "noData": "No bandwidth data available",
     "topPeopleTitle": "People by data",
-    "topPeopleCaption": "Top five in this range"
+    "topPeopleCaption": "Top five in this range",
+    "peakCombined": "Peak Combined Bitrate",
+    "peakCombinedDesc": "The highest total of stream bitrates playing at once, for the selected servers together. Uses each stream's reported bitrate for the time it was playing; paused time is left out.",
+    "hoursByBitrate": "Hours by Bitrate",
+    "streamScope": "Streams counted",
+    "remoteStreams": "Remote",
+    "allStreams": "All streams",
+    "streamsAtPeak_one": "{{count}} stream",
+    "streamsAtPeak_other": "{{count}} streams",
+    "shareOfStreaming": "{{value}}% of streaming time",
+    "bandRange": "{{from}} to {{to}}"
   },
   "statsUsers": {
     "noActivity": "No activity yet",

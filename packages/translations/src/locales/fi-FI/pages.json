@@ -151,7 +151,8 @@
     "resources": {
       "system": "",
       "perServer": "",
-      "average": ""
+      "average": "",
+      "total": ""
     },
     "unknownLocation": "",
     "unknownQuality": "",
@@ -794,6 +795,9 @@
   },
   "activity": {
     "playsOverTime": "Toistot ajan mittaan",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Samanaikaiset striimit",
     "engagementBreakdown": "Sitoumusten Erittely",
     "howUsersEngage": "Miten käyttäjät sitoutuvat sisältöön",
@@ -1273,10 +1277,19 @@
         "current": "tällä kertaa",
         "total": "yhteensä"
       },
+      "playedFor": {
+        "prefix": "",
+        "unit": "",
+        "pauseResets": ""
+      },
       "inactiveFor": {
         "prefix": "Tili on ollut käyttämätön",
         "daysLabel": "Päivää",
         "unit": "päivää"
+      },
+      "mediaAdded": {
+        "prefix": "",
+        "unit": ""
       },
       "rows": {
         "toggle": "Sisällytä {{name}}",
@@ -1374,12 +1387,16 @@
         "sessionPaused": "striimi on keskeytetty",
         "sessionHeldFor": "striimi on ollut keskeytettynä {{duration}}",
         "sessionHeldForTotal": "striimi on ollut keskeytettynä yhteensä {{duration}}",
+        "sessionPlayedFor": "",
+        "sessionPlayedForReset": "",
         "sessionWatched": "",
         "accountInactiveFor": "tili on ollut käyttämätön {{duration}}",
         "accountNewDevice": "tili toistaa uuden laitteen kautta",
         "accountTrustChanged": "tilin luottamuspisteet muuttuvat",
         "accountMediaDownloaded": "",
         "mediaAdded": "mediaa on lisätty",
+        "mediaAddedNoWait": "",
+        "mediaAddedWait": "",
         "mediaUpgraded": "mediaa on päivitetty",
         "serverDown": "palvelin menee alas",
         "serverUp": "palvelin tulee takaisin ylös",
@@ -2010,6 +2027,11 @@
         "description": "",
         "keywords": ""
       },
+      "stop-continuous-play": {
+        "name": "",
+        "description": "",
+        "keywords": ""
+      },
       "media-added": {
         "name": "Uutta mediaa lisätty",
         "description": "",
@@ -2140,6 +2162,11 @@
           "synonyms": ""
         },
         "sessionHeldFor": {
+          "label": "",
+          "description": "",
+          "synonyms": ""
+        },
+        "sessionPlayedFor": {
           "label": "",
           "description": "",
           "synonyms": ""
@@ -2527,7 +2554,16 @@
     "dailyUsageDesc": "Keskimääräinen bittinopeus ja istuntojen määrä ajan myötä",
     "noData": "Kaistanleveyttä ei ole saatavilla",
     "topPeopleTitle": "",
-    "topPeopleCaption": ""
+    "topPeopleCaption": "",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Ei vielä aktiviteettia",

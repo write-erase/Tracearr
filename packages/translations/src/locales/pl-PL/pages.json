@@ -155,7 +155,8 @@
     "resources": {
       "system": "System",
       "perServer": "na serwer",
-      "average": "Średnio:"
+      "average": "Średnio:",
+      "total": ""
     },
     "unknownLocation": "Nieznana lokalizacja",
     "unknownQuality": "Nieznana jakość",
@@ -872,6 +873,9 @@
   },
   "activity": {
     "playsOverTime": "Odtworzenia w czasie",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Równoległe strumienie",
     "engagementBreakdown": "Podział zaangażowania",
     "howUsersEngage": "Jak użytkownicy angażują się w treści",
@@ -1365,10 +1369,19 @@
         "current": "nieprzerwanie",
         "total": "łącznie"
       },
+      "playedFor": {
+        "prefix": "",
+        "unit": "",
+        "pauseResets": ""
+      },
       "inactiveFor": {
         "prefix": "Konto jest nieaktywne od",
         "daysLabel": "Dni",
         "unit": "dni"
+      },
+      "mediaAdded": {
+        "prefix": "",
+        "unit": ""
       },
       "rows": {
         "toggle": "Uwzględnij: {{name}}",
@@ -1476,12 +1489,16 @@
         "sessionPaused": "strumień zostaje wstrzymany",
         "sessionHeldFor": "strumień pozostaje wstrzymany przez {{duration}}",
         "sessionHeldForTotal": "strumień był wstrzymany łącznie przez {{duration}}",
+        "sessionPlayedFor": "",
+        "sessionPlayedForReset": "",
         "sessionWatched": "strumień liczy się jako obejrzany",
         "accountInactiveFor": "konto pozostaje nieaktywne przez {{duration}}",
         "accountNewDevice": "konto odtwarza z nowego urządzenia",
         "accountTrustChanged": "zmienia się wynik zaufania konta",
         "accountMediaDownloaded": "konto pobiera multimedia",
         "mediaAdded": "multimedia zostają dodane",
+        "mediaAddedNoWait": "",
+        "mediaAddedWait": "",
         "mediaUpgraded": "multimedia zostają ulepszone",
         "serverDown": "serwer staje się nieaktywny",
         "serverUp": "serwer znów jest aktywny",
@@ -2116,6 +2133,11 @@
         "description": "Zatrzymaj strumień, który jest wstrzymany dłużej, niż pozwalasz.",
         "keywords": "pauza wstrzymanie nieaktywność afk zatrzymanie"
       },
+      "stop-continuous-play": {
+        "name": "",
+        "description": "",
+        "keywords": ""
+      },
       "media-added": {
         "name": "Dodano nowe multimedia",
         "description": "Powiadom miejsce docelowe, gdy element biblioteki pojawi się po raz pierwszy.",
@@ -2249,6 +2271,11 @@
           "label": "Strumień jest wstrzymany",
           "description": "Strumień jest wstrzymany dłużej niż ustawiona liczba minut.",
           "synonyms": "pauza, bezczynny, porzucony, zawieszony, afk"
+        },
+        "sessionPlayedFor": {
+          "label": "",
+          "description": "",
+          "synonyms": ""
         },
         "sessionWatched": {
           "description": "Strumień osiąga próg obejrzenia zdefiniowany w Ustawieniach dla typu multimediów.",
@@ -2661,7 +2688,16 @@
     "dailyUsageDesc": "Średni bitrate i liczba sesji w czasie.",
     "noData": "Brak dostępnych danych o przepustowości",
     "topPeopleTitle": "Osoby według danych",
-    "topPeopleCaption": "Pierwsza piątka w tym okresie"
+    "topPeopleCaption": "Pierwsza piątka w tym okresie",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Brak aktywności",

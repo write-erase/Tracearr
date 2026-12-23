@@ -92,7 +92,8 @@
   },
   "time": {
     "today": "Tänään",
-    "allTime": "Koko Aika"
+    "allTime": "Koko Aika",
+    "ago": ""
   },
   "periods": {
     "last7Days": "Viimeiset 7 Päivää",
@@ -113,6 +114,7 @@
     "platform": "Alusta",
     "location": "Sijainti",
     "local": "Paikallinen",
+    "moreInfo": "",
     "ipAddress": "Ip Osoite",
     "quality": "Laatu",
     "status": "Tila",
@@ -159,6 +161,7 @@
     "playback": "Toisto",
     "plays": "",
     "weekOf": "",
+    "soFar": "",
     "viewers": "",
     "watchHours": "",
     "completion": "",

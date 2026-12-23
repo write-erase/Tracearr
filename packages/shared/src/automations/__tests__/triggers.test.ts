@@ -1,14 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   NOTIFICATION_ONLY_TRIGGERS,
   TRIGGERS,
   TRIGGER_GROUPS,
+  TRIGGER_INTRODUCED_IN,
   TRIGGER_TYPES,
   contextOf,
   contextSupplies,
+  mediaAddedWaitMinutes,
   resolveVariable,
+  triggerNodeSchema,
   variablesFor,
   VARIABLE_SAMPLES,
+  type TriggerNode,
 } from '../index.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -76,6 +81,31 @@ describe('download trigger', () => {
   });
 });
 
+describe('played for trigger', () => {
+  const node = { id: randomUUID(), enabled: true, type: 'session.played_for' };
+
+  it('accepts a played_for node and bounds its minutes', () => {
+    expect(
+      triggerNodeSchema.safeParse({ ...node, params: { minutes: 240, pauseResets: true } }).success
+    ).toBe(true);
+    expect(
+      triggerNodeSchema.safeParse({ ...node, params: { minutes: 0, pauseResets: true } }).success
+    ).toBe(false);
+    expect(
+      triggerNodeSchema.safeParse({ ...node, params: { minutes: 1441, pauseResets: false } })
+        .success
+    ).toBe(false);
+    expect(triggerNodeSchema.safeParse({ ...node, params: { minutes: 240 } }).success).toBe(false);
+    expect(triggerNodeSchema.safeParse(node).success).toBe(false);
+  });
+
+  it('offers the stream variables and minutes, and dates the trigger to 3.4.0', () => {
+    expect(TRIGGERS['session.played_for'].variables).toContain('minutes');
+    expect(TRIGGERS['session.played_for'].context).toBe('session');
+    expect(TRIGGER_INTRODUCED_IN['session.played_for']).toBe('3.4.0');
+  });
+});
+
 describe('newsletter triggers', () => {
   it('sit in the install context under the notifications group and offer the send variables', () => {
     expect(TRIGGERS['newsletter.sent']).toEqual({
@@ -116,5 +146,31 @@ describe('template variables', () => {
         expect(VARIABLE_SAMPLES[name]).not.toBe('');
       }
     }
+  });
+});
+
+describe('media added wait', () => {
+  const withWait = (waitMinutes: number) => ({ ...added, params: { waitMinutes } });
+
+  it('takes a trigger with no params or a wait from 0 to 5 minutes', () => {
+    expect(triggerNodeSchema.safeParse(added).success).toBe(true);
+    expect(triggerNodeSchema.safeParse(withWait(0)).success).toBe(true);
+    expect(triggerNodeSchema.safeParse(withWait(5)).success).toBe(true);
+  });
+
+  it('rejects a wait outside the range, a fraction, or a stray param', () => {
+    for (const waitMinutes of [-1, 6, 1.5]) {
+      expect(triggerNodeSchema.safeParse(withWait(waitMinutes)).success).toBe(false);
+    }
+    expect(
+      triggerNodeSchema.safeParse({ ...added, params: { waitMinutes: 2, extra: 1 } }).success
+    ).toBe(false);
+  });
+
+  it('reads two minutes when the trigger carries no wait', () => {
+    const bare: Extract<TriggerNode, { type: 'media.added' }> = added;
+    expect(mediaAddedWaitMinutes(bare)).toBe(2);
+    expect(mediaAddedWaitMinutes(withWait(0))).toBe(0);
+    expect(mediaAddedWaitMinutes(withWait(5))).toBe(5);
   });
 });

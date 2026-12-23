@@ -151,7 +151,8 @@
     "resources": {
       "system": "System",
       "perServer": "je Server",
-      "average": ""
+      "average": "",
+      "total": ""
     },
     "unknownLocation": "Unbekannter Standort",
     "unknownQuality": "Unbekannte Qualität",
@@ -794,6 +795,9 @@
   },
   "activity": {
     "playsOverTime": "Wiedergaben im Zeitverlauf",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Gleichzeitige Streams",
     "engagementBreakdown": "Engagement-Aufschlüsselung",
     "howUsersEngage": "Wie Benutzer mit Inhalten interagieren",
@@ -1273,10 +1277,19 @@
         "current": "",
         "total": ""
       },
+      "playedFor": {
+        "prefix": "",
+        "unit": "",
+        "pauseResets": ""
+      },
       "inactiveFor": {
         "prefix": "",
         "daysLabel": "Tage",
         "unit": "Tage"
+      },
+      "mediaAdded": {
+        "prefix": "",
+        "unit": ""
       },
       "rows": {
         "toggle": "",
@@ -1374,12 +1387,16 @@
         "sessionPaused": "",
         "sessionHeldFor": "",
         "sessionHeldForTotal": "",
+        "sessionPlayedFor": "",
+        "sessionPlayedForReset": "",
         "sessionWatched": "Ein Stream gilt als angesehen",
         "accountInactiveFor": "",
         "accountNewDevice": "",
         "accountTrustChanged": "",
         "accountMediaDownloaded": "",
         "mediaAdded": "",
+        "mediaAddedNoWait": "",
+        "mediaAddedWait": "",
         "mediaUpgraded": "",
         "serverDown": "",
         "serverUp": "",
@@ -2010,6 +2027,11 @@
         "description": "",
         "keywords": ""
       },
+      "stop-continuous-play": {
+        "name": "",
+        "description": "",
+        "keywords": ""
+      },
       "media-added": {
         "name": "",
         "description": "",
@@ -2140,6 +2162,11 @@
           "synonyms": ""
         },
         "sessionHeldFor": {
+          "label": "",
+          "description": "",
+          "synonyms": ""
+        },
+        "sessionPlayedFor": {
           "label": "",
           "description": "",
           "synonyms": ""
@@ -2527,7 +2554,16 @@
     "dailyUsageDesc": "Durchschnittliche Bitrate und Sitzungsanzahl über die Zeit",
     "noData": "Keine Bandbreitendaten verfügbar",
     "topPeopleTitle": "",
-    "topPeopleCaption": ""
+    "topPeopleCaption": "",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Noch keine Aktivität",

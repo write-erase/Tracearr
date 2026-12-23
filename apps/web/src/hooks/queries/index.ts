@@ -3,7 +3,7 @@ export {
   useDashboardStats,
   useMyStats,
   useMyTopTitles,
-  usePlaysStats,
+  usePlaysSeries,
   useLocationStats,
   useLocationPeople,
   usePlaysByDayOfWeek,
@@ -23,6 +23,7 @@ export {
   // Bandwidth stats
   useBandwidthDaily,
   useBandwidthSummary,
+  useBandwidthPeak,
   type LocationStatsFilters,
   type StatsTimeRange,
   type EngagementStatsOptions,

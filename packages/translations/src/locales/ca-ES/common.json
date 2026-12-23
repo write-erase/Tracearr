@@ -92,7 +92,8 @@
   },
   "time": {
     "today": "Avui",
-    "allTime": "Tot el temps"
+    "allTime": "Tot el temps",
+    "ago": ""
   },
   "periods": {
     "last7Days": "Darrers 7 dies",
@@ -113,6 +114,7 @@
     "platform": "Plataforma",
     "location": "Ubicació",
     "local": "Local",
+    "moreInfo": "",
     "ipAddress": "Adreça IP",
     "quality": "Qualitat",
     "status": "Estat",
@@ -159,6 +161,7 @@
     "playback": "Reproducció",
     "plays": "Reproduccions",
     "weekOf": "Setmana del {{date}}",
+    "soFar": "",
     "viewers": "Espectadors",
     "watchHours": "Hores de reproducció",
     "completion": "Finalització",

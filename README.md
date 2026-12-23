@@ -84,10 +84,12 @@ All images are on `ghcr.io/write-erase/tracearr`, for AMD64 and ARM64. Release i
 | --------------------- | -------------------------------------------------------- |
 | `latest`              | Latest release (requires external DB/Redis)              |
 | `supervised-latest`   | All-in-one latest release                                |
-| `3.3.3-r1`            | A pinned release (requires external DB/Redis)            |
-| `supervised-3.3.3-r1` | All-in-one pinned release                                |
+| `3.4.0-r1`            | A pinned release (requires external DB/Redis)            |
+| `supervised-3.4.0-r1` | All-in-one pinned release                                |
 | `dev`                 | Built from the `dev` branch (requires external DB/Redis) |
 | `supervised-dev`      | All-in-one, built from the `dev` branch                  |
+
+Each development build is also tagged with its own version, numbered after the Tracearr version it builds on: `3.4.0-d4` is the fourth development image published on 3.4.0 (`supervised-3.4.0-d4` for the all-in-one image). Installs on `dev` or `supervised-dev` are told when a newer development build is out; they are not told about releases.
 
 The supervised image bundles the app, TimescaleDB and Redis in one container and generates its own secrets on first boot. The standalone image needs `timescale` and `redis` deployed alongside it.
 
@@ -160,15 +162,15 @@ beforehand if you want to reuse the archive across image builds.
 ```bash
 # Standalone image
 docker build -f docker/Dockerfile -t tracearr \
-  --build-arg APP_VERSION=3.3.3 --build-arg APP_TAG=v3.3.3-r1 \
-  --build-arg APP_UPSTREAM_VERSION=3.3.3 --build-arg APP_FORK_REVISION=1 --build-arg APP_FORK_VERSION=3.3.3-r1 \
+  --build-arg APP_VERSION=3.4.0 --build-arg APP_TAG=v3.4.0-r1 \
+  --build-arg APP_UPSTREAM_VERSION=3.4.0 --build-arg APP_FORK_REVISION=1 --build-arg APP_FORK_VERSION=3.4.0-r1 \
   --build-arg APP_FORK_REPO=write-erase/Tracearr --build-arg APP_IMAGE_REPO=ghcr.io/write-erase/tracearr \
   --build-arg APP_COMMIT="$(git rev-parse --short HEAD)" --build-arg APP_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 
 # Supervised image
 docker build -f docker/Dockerfile.supervised -t tracearr-supervised \
-  --build-arg APP_VERSION=3.3.3 --build-arg APP_TAG=supervised-3.3.3-r1 \
-  --build-arg APP_UPSTREAM_VERSION=3.3.3 --build-arg APP_FORK_REVISION=1 --build-arg APP_FORK_VERSION=3.3.3-r1 \
+  --build-arg APP_VERSION=3.4.0 --build-arg APP_TAG=supervised-3.4.0-r1 \
+  --build-arg APP_UPSTREAM_VERSION=3.4.0 --build-arg APP_FORK_REVISION=1 --build-arg APP_FORK_VERSION=3.4.0-r1 \
   --build-arg APP_FORK_REPO=write-erase/Tracearr --build-arg APP_IMAGE_REPO=ghcr.io/write-erase/tracearr \
   --build-arg APP_COMMIT="$(git rev-parse --short HEAD)" --build-arg APP_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 ```

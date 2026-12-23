@@ -19,7 +19,7 @@ import {
   automationConditionsSchema,
 } from './conditions.js';
 import { createAutomationSchema } from './definition.js';
-import { TRIGGER_INTRODUCED_IN, triggerNodeSchema } from './triggers.js';
+import { TRIGGER_INTRODUCED_IN, triggerNodeSchema, type TriggerType } from './triggers.js';
 import type { Action, LeafAction } from './actions.js';
 import type {
   Condition,
@@ -209,10 +209,29 @@ const templateConditionsSchema = automationConditionsSchema.extend({
 });
 type TemplateConditions = z.infer<typeof templateConditionsSchema>;
 
-// The trigger union's members in declaration order: paramless, session.held_for, account.inactive_for,
-// then the fork's dvr.disk_low and dvr.disk_ok.
-const [paramlessTrigger, heldForTrigger, inactiveForTrigger, diskLowTrigger, diskOkTrigger] =
-  triggerNodeSchema.options;
+type TriggerMember = (typeof triggerNodeSchema.options)[number];
+type MemberFor<T extends TriggerType, M = TriggerMember> = M extends TriggerMember
+  ? T extends z.output<M>['type']
+    ? M
+    : never
+  : never;
+
+/** The union member that takes `type`, found by its discriminator so member order never matters. */
+function triggerMember<T extends TriggerType>(type: T): MemberFor<T> {
+  const member = triggerNodeSchema.options.find(
+    (option) => option.shape.type.safeParse(type).success
+  );
+  if (!member) throw new Error(`No trigger node schema for ${type}`);
+  return member as MemberFor<T>;
+}
+
+const paramlessTrigger = triggerMember('session.started');
+const heldForTrigger = triggerMember('session.held_for');
+const playedForTrigger = triggerMember('session.played_for');
+const inactiveForTrigger = triggerMember('account.inactive_for');
+const mediaAddedTrigger = triggerMember('media.added');
+const diskLowTrigger = triggerMember('dvr.disk_low');
+const diskOkTrigger = triggerMember('dvr.disk_ok');
 const triggerEnabledSlot = slot(paramlessTrigger.shape.enabled);
 
 const templateTriggerNodeSchema = z.discriminatedUnion('type', [
@@ -223,12 +242,19 @@ const templateTriggerNodeSchema = z.discriminatedUnion('type', [
       minutes: slot(heldForTrigger.shape.params.shape.minutes),
     }),
   }),
+  playedForTrigger.extend({
+    enabled: triggerEnabledSlot,
+    params: playedForTrigger.shape.params.extend({
+      minutes: slot(playedForTrigger.shape.params.shape.minutes),
+    }),
+  }),
   inactiveForTrigger.extend({
     enabled: triggerEnabledSlot,
     params: inactiveForTrigger.shape.params.extend({
       days: slot(inactiveForTrigger.shape.params.shape.days),
     }),
   }),
+  mediaAddedTrigger.extend({ enabled: triggerEnabledSlot }),
   diskLowTrigger.extend({
     enabled: triggerEnabledSlot,
     params: diskLowTrigger.shape.params.extend({

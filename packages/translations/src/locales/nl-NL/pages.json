@@ -151,7 +151,8 @@
     "resources": {
       "system": "",
       "perServer": "",
-      "average": ""
+      "average": "",
+      "total": ""
     },
     "unknownLocation": "",
     "unknownQuality": "",
@@ -794,6 +795,9 @@
   },
   "activity": {
     "playsOverTime": "Weergaven over tijd",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "Gelijktijdige streams",
     "engagementBreakdown": "Overzicht betrokkenheid",
     "howUsersEngage": "Hoe gebruikers met inhoud omgaan",
@@ -1273,9 +1277,18 @@
         "current": "",
         "total": ""
       },
+      "playedFor": {
+        "prefix": "",
+        "unit": "",
+        "pauseResets": ""
+      },
       "inactiveFor": {
         "prefix": "",
         "daysLabel": "",
+        "unit": ""
+      },
+      "mediaAdded": {
+        "prefix": "",
         "unit": ""
       },
       "rows": {
@@ -1374,12 +1387,16 @@
         "sessionPaused": "een stream is gepauzeerd",
         "sessionHeldFor": "een stream is gepauzeerd voor {{duration}}",
         "sessionHeldForTotal": "een stream is in totaal gepauzeerd voor {{duration}}",
+        "sessionPlayedFor": "",
+        "sessionPlayedForReset": "",
         "sessionWatched": "",
         "accountInactiveFor": "een account is inactief voor {{duration}}",
         "accountNewDevice": "",
         "accountTrustChanged": "",
         "accountMediaDownloaded": "",
         "mediaAdded": "media is toegevoegd",
+        "mediaAddedNoWait": "",
+        "mediaAddedWait": "",
         "mediaUpgraded": "media is geüpgraded",
         "serverDown": "een server gaat uit",
         "serverUp": "een server komt terug",
@@ -2010,6 +2027,11 @@
         "description": "",
         "keywords": ""
       },
+      "stop-continuous-play": {
+        "name": "",
+        "description": "",
+        "keywords": ""
+      },
       "media-added": {
         "name": "",
         "description": "",
@@ -2140,6 +2162,11 @@
           "synonyms": ""
         },
         "sessionHeldFor": {
+          "label": "",
+          "description": "",
+          "synonyms": ""
+        },
+        "sessionPlayedFor": {
           "label": "",
           "description": "",
           "synonyms": ""
@@ -2527,7 +2554,16 @@
     "dailyUsageDesc": "Gemiddelde bitrate en aantal sessies na verloop van tijd",
     "noData": "Geen bandbreedte-data beschikbaar",
     "topPeopleTitle": "",
-    "topPeopleCaption": ""
+    "topPeopleCaption": "",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "Nog geen activiteit",

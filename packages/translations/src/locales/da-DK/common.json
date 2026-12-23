@@ -92,7 +92,8 @@
   },
   "time": {
     "today": "Idag",
-    "allTime": "Al Tid"
+    "allTime": "Al Tid",
+    "ago": ""
   },
   "periods": {
     "last7Days": "Seneste 7 Dage",
@@ -113,6 +114,7 @@
     "platform": "",
     "location": "Placering",
     "local": "",
+    "moreInfo": "",
     "ipAddress": "Ip Adresse",
     "quality": "Kvalitet",
     "status": "",
@@ -159,6 +161,7 @@
     "playback": "",
     "plays": "",
     "weekOf": "",
+    "soFar": "",
     "viewers": "",
     "watchHours": "",
     "completion": "",

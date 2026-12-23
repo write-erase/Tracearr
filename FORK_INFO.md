@@ -1,5 +1,137 @@
 # Tracearr Fork Information
 
+## December 23, 2026 — Release v3.4.0-r1
+
+Built on Connor's 3.4.0, released today, which #114 merged. Since 3.3.3-r1:
+
+- Activity gets an Hours Over Time chart, and Bandwidth shows the peak combined bitrate and the
+  hours spent at each bitrate. The fork's Live TV keeps its own series in Activity (#114).
+- Automations gain a played for trigger, a media added trigger that waits and sends one message per
+  season, and a template that stops streams left playing. Violation and automation webhooks carry
+  the stream in `data.session` (#114).
+- The supervised image pins PostgreSQL 15.20 next to TimescaleDB 2.28.5, so scheduled jobs keep
+  working (#114).
+- On the dashboard, Channels DVR's CPU average shows its host CPU, and the live chart legends wrap
+  instead of giving each server its own row (#114).
+- tofa live channels show their logo on the Now Playing card (#113).
+- Dev images carry their own version, such as `3.4.0-d1`, and tell dev installs about newer dev
+  builds (#110, #111, #112, #114).
+
+There are no new database migrations since 3.3.3-r1, so going back to it needs no restore. The full
+test suite passed, integration tests included. The charts, legends and automation rule builder were
+checked in a local build, and a fresh supervised image started cleanly. The README's pinned example
+is `3.4.0-r1`.
+
+## December 23, 2026 — Dev images move to an upstream version before the fork releases it
+
+Dev images were numbered after the newest fork release, so a dev build with Connor's 3.4.0 merged
+would still have been a 3.3.3 dev version until the fork released 3.4.0-r1. The dev workflow now
+also reads the newest file in `release-notes/`, which Connor adds with the first work on a version.
+A dev image takes whichever of the two is newer, so this merge's first dev image is `3.4.0-d1`.
+
+Installs on a 3.3.3 dev version are told about it, because a newer upstream version counts as newer
+whatever the build number. Releasing 3.4.0-r1 later doesn't restart the count.
+
+## December 23, 2026 — Connor's 3.4.0 merged: charts and automations
+
+This brings in Connor's 3.4.0 (`4f872ca0`), thirty-three commits after the December 19 merge. Most
+of it reworks the charts or adds to automations. The rest are Crowdin translations, refreshed
+lockfiles and dependency updates, and there are no database migrations.
+
+The supervised image pins PostgreSQL 15.20 next to TimescaleDB 2.28.5, the first TimescaleDB that
+keeps scheduled jobs working on that PostgreSQL. The fork's loader pin and npm removal stay as they
+were. Node moves to 26.15.1, pnpm to 12.30.1, Redis to 8.12.2 and Tailscale to 1.106.6. A fresh
+supervised image built from this merge started cleanly, with PostgreSQL, Redis and Tracearr up.
+
+Activity gets an Hours Over Time chart next to Plays Over Time, linked on hover, and Plays Over Time
+can size its buckets to the range. Bandwidth shows the peak combined bitrate and the hours spent at
+each bitrate. Concurrent streams and peak bitrate now count every stream running through a bucket,
+not only the ones that start in it.
+
+The live stat cards on the dashboard share one card layout, which keeps the averages inside the
+card. That is the same problem this fork had fixed on its own, so Connor's version replaces the
+fork's. The fork keeps its 11px legend on the bandwidth and server resource charts, and lets the
+names flow on and wrap. Connor's legend gives each name a column as wide as the longest one, so on
+the CPU card "Channels DVR (System)" put every server on its own row.
+
+Connor's new averages row read each server's process CPU, so Channels DVR, which reports none,
+showed a dash. It now shows the host CPU that its line draws.
+
+The fork's Live TV stays in Activity. Concurrent streams count Live TV and music sessions, as they
+did before, where Connor's leave music out. The plays filter still accepts `live` and `track` along
+with Connor's `movie` and `episode`. Plays split by media type still draw Live TV as its own series.
+
+The media added trigger now waits a few minutes, two by default and up to five, and sends one
+message per season instead of one per episode. Its wait is a setting on the trigger, like the
+fork's DVR disk alerts carry a free space percentage. Both kinds of trigger now sit side by side in
+the automation schema, the rule builder and the rule descriptions. Templates find each trigger by
+its type, as Connor's new code does, instead of by the fork's fixed order.
+
+A new played for trigger fires once someone has played for a set number of minutes without a break,
+with an option for whether a pause resets the count. It joins the fork's disk alerts in the list of
+triggers that carry settings. A new template stops streams left playing, and violation and
+automation webhooks now carry the stream in `data.session`.
+
+Connor moved the columns a violation reads from its related sessions into one shared list. The
+fork adds its Dispatcharr device id on top, so violation details still name Dispatcharr devices.
+
+## December 21, 2026 — tofa: live channel logos on the Now Playing card
+
+A tofa live channel showed "No image" on its Now Playing card, though tofa names a logo for it.
+tofa keeps the logos of channels from a playlist source, such as Dispatcharr, under
+`/cache/images/live-sources/<source id>/`. The image proxy only fetched tofa cache images one folder
+deep, from folders named with letters only, so it refused them.
+
+The proxy now also fetches those logos, with the server's key, and only a file directly under a
+source's id. The card shows the channel's logo, with the programme tofa reports as its title. A
+live tofa card still has no progress bar. tofa lists a programme's start and end only in its guide,
+which an API key can't read.
+
+## December 19, 2026 — Dev images get their own version and update notices
+
+Images built from `dev` had no version of their own: Tracearr showed them as just "dev", and they
+were never told about anything newer. They now carry a version numbered after the fork release they
+build on. `3.3.3-d4` is the fourth dev image published since 3.3.3. The sidebar shows that version
+instead of "dev".
+
+The number goes up by one for each dev image published, not for each push or pull request. Before
+building, the dev workflow reads the version label of the image `dev` points at now and adds one. It
+starts again at 1 when a release moves to a new upstream version, for example from 3.3.3 to 3.3.4.
+A fork-only release such as 3.3.3-r2 doesn't restart it, because 3.3.3-d1 would look older than the
+3.3.3-d4 dev installs already run. A build that fails publishes nothing, so the next one reuses its
+number. The version goes into the build, the image's version label, and two new image tags,
+`3.3.3-d4` and `supervised-3.3.3-d4`, next to the old timestamp tags.
+
+A dev install no longer reads GitHub releases. Every few hours it reads the labels of the image its
+own tag (`dev` or `supervised-dev`) points at, from GHCR, which serves public images without a
+login. When that image carries a higher dev version, Tracearr shows the update, sends the Tracearr
+update automation, and links to a GitHub comparison of the two builds. The update dialog suggests
+pulling the same tag again. A dev version and a release version are never compared, so dev installs
+aren't told about releases and release installs aren't told about dev builds.
+
+Images built before this change have no dev version, so they still won't be told about the first
+build that has one. Every dev build after that will be. This was confirmed on live builds: an
+install on `3.3.3-d1` was told about `3.3.3-d2`.
+
+## December 19, 2026 — Connor's latest main merged: Redis signing key and updates
+
+This brings in Connor's latest `main` (up to `86df7c49c`), eleven commits after 3.3.3. The one that
+matters most is in the supervised image: Redis moved the key that signs its package repository, so
+the image now downloads it from the new address. Without it, building the supervised image would
+fail once the old address stops working.
+
+The rest are small. Crowdin updates the Portuguese (Portugal) text, and the PostgreSQL 18 Compose
+example now pins Redis to an exact image build instead of the moving `redis:8-alpine` tag. A
+database integration test retries when TimescaleDB has already compressed the data it wants to
+compress. Dependency updates bring better-auth 1.7.30, tiptap 3.35.2, jsdom 31.3.0 for the web
+tests, and a refreshed lockfile.
+
+The merge had no conflicts, and there are no database migrations. A local build of the supervised
+image got past the Redis key step and installed Redis 8.12.1, still without npm and with both
+TimescaleDB packages at 2.28.3. The refreshed lockfile moves the linter to oxlint 1.98, which flags
+34 more warnings, all in Connor's code (mostly the older `message` option in zod schemas), so lint
+now reports 315 warnings and still no errors.
+
 ## December 15, 2026 — Release v3.3.3-r1
 
 Built on Connor's 3.3.3, released today, which #106 merged. It carries the December 15 entry below

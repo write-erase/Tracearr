@@ -77,6 +77,7 @@ export type {
   MyTopTitleRow,
   MyTopTitlesResponse,
   PlayStats,
+  SeriesMeta,
   UserStats,
   LocationStats,
   LocationUserInfo,
@@ -244,6 +245,10 @@ export type {
   BandwidthTopUsersResponse,
   BandwidthSummaryServerKpis,
   BandwidthSummary,
+  ConcurrentStreamsPoint,
+  PeakBitratePoint,
+  HoursByBitrate,
+  BandwidthPeakResponse,
   // Library statistics
   LibraryStatsResponse,
   GrowthDataPoint,
@@ -462,9 +467,14 @@ export {
   RUN_SORT_FIELDS,
   triggerNodeSchema,
   heldForParamsSchema,
+  playedForParamsSchema,
   inactiveForParamsSchema,
   diskThresholdParamsSchema,
   DEFAULT_DISK_ALERT_PERCENT,
+  mediaAddedParamsSchema,
+  mediaAddedWaitMinutes,
+  MEDIA_ADDED_WAIT_DEFAULT_MINUTES,
+  MEDIA_ADDED_WAIT_MAX_MINUTES,
   conditionGroupSchema,
   automationDefinitionSchema,
   createAutomationSchema,
@@ -602,8 +612,11 @@ export {
   statsQuerySchema,
   downloadsListQuerySchema,
   PLAYS_MEDIA_GROUPS,
+  SERIES_BUCKETS,
   playsBreakdownQuerySchema,
   playsQuerySchema,
+  BANDWIDTH_PEAK_STREAMS,
+  bandwidthPeakQuerySchema,
   PEOPLE_RANKS,
   peopleRankSchema,
   peopleQuerySchema,
@@ -821,6 +834,8 @@ export type {
   StatPeriod,
   StatsQueryInput,
   PlaysMediaGroup,
+  SeriesBucket,
+  BandwidthPeakStreams,
   PeopleRank,
   LocationStatsQueryInput,
   LocationPeopleQueryInput,
@@ -1138,6 +1153,9 @@ export {
   isNewerVersion,
   type ParsedVersion,
 } from './releaseVersion.js';
+
+// Dev image versions (fork)
+export { parseForkDevVersion, type ParsedForkDevVersion } from './forkDevVersion.js';
 
 // Release notes
 export {

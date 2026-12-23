@@ -92,7 +92,8 @@
   },
   "time": {
     "today": "Today",
-    "allTime": "All Time"
+    "allTime": "All Time",
+    "ago": "{{age}} ago"
   },
   "periods": {
     "last7Days": "Last 7 Days",
@@ -113,6 +114,7 @@
     "platform": "Platform",
     "location": "Location",
     "local": "Local",
+    "moreInfo": "More information",
     "ipAddress": "IP Address",
     "quality": "Quality",
     "status": "Status",
@@ -159,6 +161,7 @@
     "playback": "Playback",
     "plays": "Plays",
     "weekOf": "Week of {{date}}",
+    "soFar": "so far",
     "viewers": "Viewers",
     "watchHours": "Watch Hours",
     "completion": "Completion",

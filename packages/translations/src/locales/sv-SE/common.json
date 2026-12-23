@@ -92,7 +92,8 @@
   },
   "time": {
     "today": "Idag",
-    "allTime": "Hela tiden"
+    "allTime": "Hela tiden",
+    "ago": ""
   },
   "periods": {
     "last7Days": "Senaste 7 dagarna",
@@ -113,6 +114,7 @@
     "platform": "Plattform",
     "location": "Plats",
     "local": "",
+    "moreInfo": "",
     "ipAddress": "IP-adress",
     "quality": "Kvalitet",
     "status": "",
@@ -159,6 +161,7 @@
     "playback": "",
     "plays": "",
     "weekOf": "",
+    "soFar": "",
     "viewers": "",
     "watchHours": "",
     "completion": "",

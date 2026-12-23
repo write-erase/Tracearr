@@ -1,4 +1,3 @@
-
 name: Fork branch test images (dev tags)
 
 on:
@@ -46,10 +45,56 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       build-timestamp: ${{ steps.metadata.outputs.build-timestamp }}
+      dev-version: ${{ steps.version.outputs.dev-version }}
+      upstream-version: ${{ steps.version.outputs.upstream-version }}
     steps:
       - name: Generate UTC build timestamp
         id: metadata
         run: echo "build-timestamp=$(date -u +%Y%m%d%H%M%S)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      # Dev images are numbered after the Tracearr version they build on: 3.4.0-d4 is the fourth
+      # dev image published on 3.4.0. That version is the newer of the newest fork release and the
+      # newest release notes file, so dev moves to an upstream version as soon as Connor's work
+      # for it is merged, before the fork releases it. The number goes up by one per published
+      # image, read from the version label of the image `dev` points at now, and starts again at
+      # 1 when the upstream version changes. A fork-only release (3.4.0-r2) doesn't restart it:
+      # 3.4.0-d1 would read as older than 3.4.0-d4, and dev installs would never be told about
+      # it. A run whose build fails publishes nothing, so the next one reuses its number.
+      - name: Work out the dev version
+        id: version
+        shell: bash
+        run: |
+          # Release tags sit on main's commits, which a shallow checkout of dev doesn't have, so
+          # their names are read from GitHub instead.
+          tag="$(git ls-remote --tags --refs origin 'v*-r*' | sed 's#.*refs/tags/##' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' | sort -V | tail -n1 || true)"
+          if [[ -z "$tag" ]]; then
+            echo "No fork release tag (vX.Y.Z-rN) found" >&2
+            exit 1
+          fi
+          released="${tag#v}"
+          released="${released%-r*}"
+          # Connor adds release-notes/X.Y.Z.json with the first work for X.Y.Z, betas included
+          notes="$(ls release-notes | sed -nE 's/^([0-9]+\.[0-9]+\.[0-9]+)\.json$/\1/p' \
+            | sort -V | tail -n1 || true)"
+          upstream="$(printf '%s\n' "$released" $notes | sort -V | tail -n1)"
+
+          command -v skopeo >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq skopeo; }
+          # Fails the run if GHCR can't be read: guessing would restart the count.
+          current="$(skopeo inspect --override-os linux --override-arch amd64 "docker://$IMAGE:dev" \
+            | jq -r '.Labels["org.opencontainers.image.version"] // ""')"
+          if [[ "$current" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-d([0-9]+)$ && "${BASH_REMATCH[1]}" == "$upstream" ]]; then
+            build=$((BASH_REMATCH[2] + 1))
+          else
+            build=1
+          fi
+          version="$upstream-d$build"
+          echo "dev-version=$version" >> "$GITHUB_OUTPUT"
+          echo "upstream-version=$upstream" >> "$GITHUB_OUTPUT"
+          echo "Dev version $version (newest release $tag, newest notes ${notes:-none}, current dev image ${current:-none})"
 
   build:
     name: Build ${{ matrix.variant.name }} (${{ matrix.target.arch }})
@@ -111,13 +156,17 @@ jobs:
             APP_TAG=${{ matrix.variant.name == 'supervised' && 'supervised-dev' || 'dev' }}
             APP_COMMIT=${{ github.sha }}
             APP_BUILD_DATE=${{ steps.metadata.outputs.build-date }}
+            APP_UPSTREAM_VERSION=${{ needs.prepare.outputs.upstream-version }}
+            APP_FORK_VERSION=${{ needs.prepare.outputs.dev-version }}
             APP_FORK_REPO=${{ env.FORK_REPO }}
             APP_IMAGE_REPO=${{ env.IMAGE }}
+          # Dev installs read the version and revision labels of their tag to spot newer builds.
           labels: |
             org.opencontainers.image.source=https://github.com/${{ env.FORK_REPO }}
             org.opencontainers.image.url=https://github.com/${{ env.FORK_REPO }}
             org.opencontainers.image.vendor=write-erase
-            org.opencontainers.image.version=${{ format('v{0}', needs.prepare.outputs.build-timestamp) }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.dev-version }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Save image digest
         shell: bash
@@ -168,7 +217,9 @@ jobs:
         env:
           BRANCH_NAME: ${{ github.ref_name }}
           BUILD_TIMESTAMP: ${{ needs.prepare.outputs.build-timestamp }}
+          DEV_VERSION: ${{ needs.prepare.outputs.dev-version }}
         run: |
+          [[ "$DEV_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-d[0-9]+$ ]]
           for variant in standalone supervised; do
             amd64="$(cat "$RUNNER_TEMP/digests/digests-$variant-amd64/digest")"
             arm64="$(cat "$RUNNER_TEMP/digests/digests-$variant-arm64/digest")"
@@ -179,14 +230,17 @@ jobs:
             if [[ "$variant" == "supervised" ]]; then
               tag="supervised-dev"
               timestamp_tag="supervised-v$BUILD_TIMESTAMP"
+              version_tag="supervised-$DEV_VERSION"
             else
               tag="dev"
               timestamp_tag="v$BUILD_TIMESTAMP"
+              version_tag="$DEV_VERSION"
             fi
 
             docker buildx imagetools create \
               --tag "$IMAGE:$tag" \
               --tag "$IMAGE:$timestamp_tag" \
+              --tag "$IMAGE:$version_tag" \
               "$IMAGE@$amd64" \
               "$IMAGE@$arm64"
           done
@@ -196,8 +250,9 @@ jobs:
         env:
           BRANCH_NAME: ${{ github.ref_name }}
           BUILD_TIMESTAMP: ${{ needs.prepare.outputs.build-timestamp }}
+          DEV_VERSION: ${{ needs.prepare.outputs.dev-version }}
         run: |
-          tags="dev supervised-dev v$BUILD_TIMESTAMP supervised-v$BUILD_TIMESTAMP"
+          tags="dev supervised-dev v$BUILD_TIMESTAMP supervised-v$BUILD_TIMESTAMP $DEV_VERSION supervised-$DEV_VERSION"
 
           for tag in $tags; do
             echo "Checking $IMAGE:$tag"

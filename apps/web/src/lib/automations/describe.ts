@@ -5,6 +5,8 @@
 
 import {
   formatConditionFieldValue,
+  MEDIA_ADDED_WAIT_DEFAULT_MINUTES,
+  mediaAddedWaitMinutes,
   type AutomationKind,
   type TemplateDefinition,
   type TemplateInput,
@@ -103,6 +105,7 @@ export const TRIGGER_KEYS = {
   'session.transcode_changed': 'sessionTranscodeChanged',
   'session.paused': 'sessionPaused',
   'session.held_for': 'sessionHeldFor',
+  'session.played_for': 'sessionPlayedFor',
   'session.watched': 'sessionWatched',
   'account.inactive_for': 'accountInactiveFor',
   'account.new_device': 'accountNewDevice',
@@ -203,9 +206,25 @@ function describeTrigger(ctx: Describe, trigger: DescribableTrigger): string {
       : t('automations.describe.triggers.sessionHeldFor', { duration });
   }
 
+  if (trigger.type === 'session.played_for') {
+    const duration = durationText(ctx, trigger.params.minutes, 'minutes');
+    return trigger.params.pauseResets
+      ? t('automations.describe.triggers.sessionPlayedForReset', { duration })
+      : t('automations.describe.triggers.sessionPlayedFor', { duration });
+  }
+
   if (trigger.type === 'account.inactive_for') {
     const duration = durationText(ctx, trigger.params.days, 'days');
     return t('automations.describe.triggers.accountInactiveFor', { duration });
+  }
+
+  if (trigger.type === 'media.added') {
+    const wait = mediaAddedWaitMinutes(trigger);
+    if (wait === 0) return t('automations.describe.triggers.mediaAddedNoWait');
+    if (wait !== MEDIA_ADDED_WAIT_DEFAULT_MINUTES) {
+      const duration = durationText(ctx, wait, 'minutes');
+      return t('automations.describe.triggers.mediaAddedWait', { duration });
+    }
   }
 
   if (trigger.type === 'dvr.disk_low' || trigger.type === 'dvr.disk_ok') {

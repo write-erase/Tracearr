@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TRIGGERS, type TriggerType, type ViolationWithDetails } from '@tracearr/shared';
 import { createMockActiveSession } from '../../../test/fixtures.js';
+import { mediaHeadline } from '../formatters/media.js';
 import { PayloadBuilders, toNotificationPayload } from '../types.js';
 import type { NotificationEvent } from '../events.js';
-import { KIDS, kidsSession } from './fixtures.js';
+import { KIDS, kidsSession, mergedEpisodes } from './fixtures.js';
 
 const system = { kind: 'system' } as const;
 
@@ -623,6 +624,19 @@ describe('media events', () => {
   });
 });
 
+describe('a merged batch of episodes', () => {
+  it('renders the batch, not its first episode, into the media variables', () => {
+    const added = (body: string) =>
+      toNotificationPayload({ type: 'media_added', payload: mergedEpisodes }, automation({ body }))
+        .message;
+
+    expect(added('{{media.episode}}|{{media.episodeCount}}|{{media.title}}|{{media.type}}')).toBe(
+      '5-10|6|Season 0|episode'
+    );
+    expect(added('{{media.name}}')).toBe(mediaHeadline(mergedEpisodes));
+  });
+});
+
 describe('variables per trigger', () => {
   const stream = createMockActiveSession({
     mediaType: 'episode',
@@ -800,6 +814,7 @@ describe('variables per trigger', () => {
     'session.transcode_changed': ['session_started', 'violation'],
     'session.paused': ['session_started', 'violation'],
     'session.held_for': ['violation'],
+    'session.played_for': ['violation'],
     'session.watched': ['session_started', 'violation'],
     'account.inactive_for': ['violation'],
     'account.new_device': ['new_device'],

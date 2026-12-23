@@ -13,6 +13,7 @@ import type {
   ServerUser,
   TrustAction,
 } from '@tracearr/shared';
+import { violationSessionOf } from '../../../db/sessions/violationSession.js';
 import { automationsLogger } from '../../../utils/logger.js';
 import { evaluateAllGroupsAsync } from '../engine.js';
 import { pauseMinutes } from '../wakes/crossings.js';
@@ -195,6 +196,8 @@ function triggerValues(context: EvaluationContext): Record<string, number | stri
           : trigger.heldMinutes;
       return { minutes: Math.round(minutes) };
     }
+    case 'session.played_for':
+      return { minutes: Math.round(trigger.playedMinutes) };
     case 'session.stopped':
       return { durationMinutes: Math.round(trigger.durationMs / TIME_MS.MINUTE) };
     case 'account.inactive_for': {
@@ -479,6 +482,10 @@ function nativeEventFor(context: EvaluationContext): NotificationEvent | null {
         ...(media.addedEpisodeCount !== undefined && {
           addedEpisodeCount: media.addedEpisodeCount,
         }),
+        ...(media.addedEpisodeNumbers !== undefined && {
+          addedEpisodeNumbers: media.addedEpisodeNumbers,
+          seasonMediaId: media.seasonMediaId ?? null,
+        }),
       };
       return trigger.type === 'media.added'
         ? { type: 'media_added', payload }
@@ -537,7 +544,7 @@ function violationEventFor(context: EvaluationContext): NotificationEvent | null
       },
       rule: { id: rule.id, name: rule.name, type: null },
       server: { id: server.id, name: server.name, type: server.type },
-      session: undefined,
+      session: session ? violationSessionOf(session) : undefined,
       user: {
         id: serverUser.id,
         username: serverUser.username,

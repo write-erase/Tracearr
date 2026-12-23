@@ -56,3 +56,32 @@ describe('UpdateDialog image commands', () => {
     expect(screen.queryByText(/distracearr/)).toBeNull();
   });
 });
+
+describe('UpdateDialog on a dev image', () => {
+  function devVersion(tag: string): VersionInfo {
+    const base = version(tag);
+    const latest = {
+      ...(base.recommended.kind === 'fork-update' ? base.recommended.target : base.fork.latest!),
+      version: '3.3.3-d3',
+      upstreamVersion: '3.3.3',
+      forkRevision: 3,
+      forkVersion: '3.3.3-d3',
+      tag: '3.3.3-d3',
+      releaseUrl: 'https://github.com/write-erase/Tracearr/compare/aaa...bbb',
+    };
+    return {
+      ...base,
+      current: { ...base.current, version: 'v20261219140000', forkVersion: '3.3.3-d1', tag },
+      fork: { latest, updateAvailable: true },
+      recommended: { kind: 'fork-update', target: latest },
+    };
+  }
+
+  it.each(['dev', 'supervised-dev'])('pulls its own %s tag again', (tag) => {
+    render(<UpdateDialog open onOpenChange={vi.fn()} version={devVersion(tag)} />);
+
+    expect(screen.getByText(`docker pull ghcr.io/write-erase/tracearr:${tag}`)).toBeInTheDocument();
+    expect(screen.getByText('3.3.3-d1')).toBeInTheDocument();
+    expect(screen.getByText('3.3.3-d3')).toBeInTheDocument();
+  });
+});

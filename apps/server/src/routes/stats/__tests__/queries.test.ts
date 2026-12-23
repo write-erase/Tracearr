@@ -68,6 +68,7 @@ describe('Activity stats queries', () => {
           rangeStart,
           rangeEnd,
           bucketInterval: '1 day',
+          timezone: 'UTC',
           serverFilter: emptyServerFilter,
         }),
     ],

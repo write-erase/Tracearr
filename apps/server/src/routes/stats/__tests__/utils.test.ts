@@ -5,6 +5,10 @@
  * - resolveDateRange: Calculate date range based on period and optional custom dates
  * - getDateRange: (deprecated) Calculate start date based on period string
  * - getStartOfDayInTimezone / getStartOfNextDayInTimezone: DST-safe local day boundaries
+ * - getBucketInterval: time_bucket width for a period
+ * - rangeBucket: bucket size for a range
+ * - peakBucketInterval / bandStepKbps: buckets and bands for peak combined bitrate
+ * - seriesMeta: the bucket details a series route returns
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -19,7 +23,14 @@ import {
   getStartOfDayInTimezone,
   getStartOfNextDayInTimezone,
   previousRange,
+  getBucketInterval,
+  rangeBucket,
+  peakBucketInterval,
+  bandStepKbps,
+  type StatsPeriod,
 } from '../utils.js';
+import { seriesMeta } from '../queries.js';
+import { db } from '../../../db/client.js';
 
 // Mock the database module
 vi.mock('../../../db/client.js', () => ({
@@ -517,5 +528,115 @@ describe('getStartOfNextDayInTimezone', () => {
     const todayEnd = getStartOfNextDayInTimezone('Asia/Kolkata', todayStart);
     expect(todayEnd.toISOString()).toBe('2026-01-01T18:30:00.000Z');
     expect(todayEnd.getTime() - todayStart.getTime()).toBe(24 * 60 * 60 * 1000);
+  });
+});
+
+describe('getBucketInterval', () => {
+  it.each([
+    ['day', '1 hour'],
+    ['week', '6 hours'],
+    ['month', '1 day'],
+    ['year', '1 day'],
+    ['all', '1 week'],
+    ['custom', '1 week'],
+  ])('buckets %s by %s', (period, interval) => {
+    expect(getBucketInterval(period)).toBe(interval);
+  });
+});
+
+describe('rangeBucket', () => {
+  it.each<[StatsPeriod, number, string]>([
+    ['day', 1, 'hour'],
+    ['week', 7, '6hours'],
+    ['month', 30, 'day'],
+    ['year', 365, 'month'],
+    ['custom', 10, 'day'],
+    ['custom', 31, 'day'],
+    ['custom', 32, 'week'],
+    ['custom', 183, 'week'],
+    ['custom', 184, 'month'],
+  ])('%s over %i days draws %s buckets', (period, days, bucket) => {
+    const end = new Date('2026-06-30T00:00:00Z');
+    expect(rangeBucket(period, { start: new Date(end.getTime() - days * 86_400_000), end })).toBe(
+      bucket
+    );
+  });
+
+  it('draws all time in months', () => {
+    expect(rangeBucket('all', { start: null, end: new Date() })).toBe('month');
+  });
+
+  it('keeps day buckets for 31 local days that include a DST change', () => {
+    // 31 days minus one hour
+    expect(
+      rangeBucket('custom', {
+        start: new Date('2026-03-01T05:00:00Z'),
+        end: new Date('2026-04-01T04:00:00Z'),
+      })
+    ).toBe('day');
+  });
+});
+
+describe('peakBucketInterval', () => {
+  it.each([
+    [1, '1 hour'],
+    [7, '6 hours'],
+    [8, '1 day'],
+    [365, '1 day'],
+  ])('draws peaks over %i days in %s buckets', (days, interval) => {
+    const end = new Date('2026-06-30T00:00:00Z');
+    expect(peakBucketInterval({ start: new Date(end.getTime() - days * 86_400_000), end })).toBe(
+      interval
+    );
+  });
+
+  it('draws all-time peaks in day buckets', () =>
+    expect(peakBucketInterval({ start: null, end: new Date() })).toBe('1 day'));
+});
+
+describe('bandStepKbps', () => {
+  it.each([
+    [237_700, 25_000],
+    [68_100, 10_000],
+    [9_000, 1_000],
+    [100_000, 10_000],
+    [1_000_000, 100_000],
+    [0, 1_000],
+  ])('fits a %i kbps peak into bands of %i kbps', (max, step) =>
+    expect(bandStepKbps(max)).toBe(step)
+  );
+
+  it('steps in whole thousands of Mbps above 5,000 Mbps', () =>
+    expect(bandStepKbps(12_300_000)).toBe(2_000_000));
+});
+
+describe('seriesMeta', () => {
+  const now = new Date('2026-06-30T12:00:00Z');
+  const meta = (end: Date) =>
+    seriesMeta({
+      bucketInterval: '1 day',
+      timezone: 'UTC',
+      dateRange: { start: new Date('2026-06-01T00:00:00Z'), end },
+      now,
+    });
+
+  beforeEach(() => {
+    vi.mocked(db.execute).mockResolvedValue({ rows: [{ first: false, last: true }] } as never);
+  });
+
+  it('marks a range ending now as in progress and ends it at now', async () => {
+    expect(await meta(now)).toEqual({
+      bucket: 'day',
+      rangeStart: '2026-06-01T00:00:00.000Z',
+      rangeEnd: '2026-06-30T12:00:00.000Z',
+      partial: { first: false, last: true },
+      inProgress: true,
+    });
+  });
+
+  it('keeps the end of a range that ended in the past', async () => {
+    const result = await meta(new Date('2026-06-15T00:00:00Z'));
+    expect(result.inProgress).toBe(false);
+    expect(result.rangeEnd).toBe('2026-06-15T00:00:00.000Z');
   });
 });

@@ -149,7 +149,8 @@
     "resources": {
       "system": "系统",
       "perServer": "每台服务器",
-      "average": "平均："
+      "average": "平均：",
+      "total": ""
     },
     "unknownLocation": "未知位置",
     "unknownQuality": "未知画质",
@@ -755,6 +756,9 @@
   },
   "activity": {
     "playsOverTime": "播放次数趋势",
+    "hoursOverTime": "",
+    "totalHours": "",
+    "perPlay": "",
     "concurrentStreams": "并发流",
     "engagementBreakdown": "参与度分析",
     "howUsersEngage": "用户如何参与内容",
@@ -1227,10 +1231,19 @@
         "current": "本次",
         "total": "累计"
       },
+      "playedFor": {
+        "prefix": "",
+        "unit": "",
+        "pauseResets": ""
+      },
       "inactiveFor": {
         "prefix": "账户已不活跃",
         "daysLabel": "天数",
         "unit": "天"
+      },
+      "mediaAdded": {
+        "prefix": "",
+        "unit": ""
       },
       "rows": {
         "toggle": "包含 {{name}}",
@@ -1323,12 +1336,16 @@
         "sessionPaused": "媒体流暂停",
         "sessionHeldFor": "媒体流已暂停 {{duration}}",
         "sessionHeldForTotal": "媒体流累计已暂停 {{duration}}",
+        "sessionPlayedFor": "",
+        "sessionPlayedForReset": "",
         "sessionWatched": "媒体流被判定为已观看",
         "accountInactiveFor": "账户已不活跃 {{duration}}",
         "accountNewDevice": "一个帐户从新设备播放",
         "accountTrustChanged": "账户信任分数发生变化",
         "accountMediaDownloaded": "账户下载媒体",
         "mediaAdded": "新增媒体",
+        "mediaAddedNoWait": "",
+        "mediaAddedWait": "",
         "mediaUpgraded": "媒体升级",
         "serverDown": "服务器宕机",
         "serverUp": "服务器恢复",
@@ -1957,6 +1974,11 @@
         "description": "停止已暂停超过你允许分钟数的媒体流。",
         "keywords": "暂停 空闲 离开 停止 终止 回收"
       },
+      "stop-continuous-play": {
+        "name": "",
+        "description": "",
+        "keywords": ""
+      },
       "media-added": {
         "name": "新增媒体",
         "description": "当媒体库条目首次出现时通知目标。",
@@ -2090,6 +2112,11 @@
           "label": "媒体流处于暂停状态",
           "description": "媒体流暂停的时间超过了设定分钟数。",
           "synonyms": "暂停、空闲、弃置、卡住、离开"
+        },
+        "sessionPlayedFor": {
+          "label": "",
+          "description": "",
+          "synonyms": ""
         },
         "sessionWatched": {
           "description": "媒体流超过在设置中为其媒体类型设定的观看阈值。",
@@ -2460,7 +2487,16 @@
     "dailyUsageDesc": "随时间变化的平均码率与会话数量。",
     "noData": "没有可用的带宽数据",
     "topPeopleTitle": "按数据量排名的人",
-    "topPeopleCaption": "此范围内的前五名"
+    "topPeopleCaption": "此范围内的前五名",
+    "peakCombined": "",
+    "peakCombinedDesc": "",
+    "hoursByBitrate": "",
+    "streamScope": "",
+    "remoteStreams": "",
+    "allStreams": "",
+    "shareOfStreaming": "",
+    "bandRange": "",
+    "streamsAtPeak_other": ""
   },
   "statsUsers": {
     "noActivity": "尚无活动",

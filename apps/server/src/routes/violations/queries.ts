@@ -18,6 +18,7 @@ import {
 } from '../../db/schema.js';
 import { personNameColumn } from '../../utils/representativeAccount.js';
 import { isLocalSession } from '../../db/sessions/rules.js';
+import { violationSessionColumns, violationSessionOf } from '../../db/sessions/violationSession.js';
 import { MAX_AUTOMATION_WINDOW_HOURS } from '../../jobs/poller/database.js';
 import { scopeSessions, type Scope } from '../../lib/scope.js';
 import { runSession, violationAliasConditions } from '../../services/automations/aliasFilter.js';
@@ -60,34 +61,7 @@ export function aliasedRunFilter(match: SQL) {
 
 function fetchRelatedSessions(ids: string[], scope: Scope, window?: { from: Date; to: Date }) {
   return db
-    .select({
-      id: sessions.id,
-      mediaTitle: sessions.mediaTitle,
-      mediaType: sessions.mediaType,
-      grandparentTitle: sessions.grandparentTitle,
-      mediaId: sessions.mediaId,
-      showMediaId: sessions.showMediaId,
-      seasonNumber: sessions.seasonNumber,
-      episodeNumber: sessions.episodeNumber,
-      year: sessions.year,
-      ipAddress: sessions.ipAddress,
-      geoCity: sessions.geoCity,
-      geoRegion: sessions.geoRegion,
-      geoCountry: sessions.geoCountry,
-      isLocal: sessions.isLocal,
-      geoContinent: sessions.geoContinent,
-      geoPostal: sessions.geoPostal,
-      geoLat: sessions.geoLat,
-      geoLon: sessions.geoLon,
-      playerName: sessions.playerName,
-      device: sessions.device,
-      deviceId: sessions.deviceId,
-      dispatcharrDeviceId: dispatcharrDeviceIdSql(),
-      platform: sessions.platform,
-      product: sessions.product,
-      quality: sessions.quality,
-      startedAt: sessions.startedAt,
-    })
+    .select({ ...violationSessionColumns, dispatcharrDeviceId: dispatcharrDeviceIdSql() })
     .from(sessions)
     .where(
       and(
@@ -132,7 +106,11 @@ export async function enrichViolations(violationData: ViolationRow[], scope: Sco
       const fallback = missing.length > 0 ? await fetchRelatedSessions(missing, scope) : [];
 
       for (const s of [...found, ...fallback]) {
-        sessionsById.set(s.id, { ...s, deviceId: s.deviceId ?? null, isLocal: isLocalSession(s) });
+        // The fork's Dispatcharr device id rides along; Connor's mapper names only his fields
+        sessionsById.set(s.id, {
+          ...violationSessionOf(s),
+          dispatcharrDeviceId: s.dispatcharrDeviceId,
+        });
       }
     } catch (error) {
       console.error('[Violations] Failed to batch fetch related sessions by ID:', error);
