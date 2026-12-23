@@ -27,7 +27,12 @@ const PAUSE_FIELDS: ReadonlySet<ConditionField> = new Set([
 const node = (
   type: Exclude<
     TriggerType,
-    'session.held_for' | 'account.inactive_for' | 'media.added' | 'dvr.disk_low' | 'dvr.disk_ok'
+    | 'session.held_for'
+    | 'session.played_for'
+    | 'account.inactive_for'
+    | 'media.added'
+    | 'dvr.disk_low'
+    | 'dvr.disk_ok'
   >
 ): TriggerNode => ({ id: randomUUID(), type, enabled: true });
 

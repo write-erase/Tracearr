@@ -227,6 +227,7 @@ function triggerMember<T extends TriggerType>(type: T): MemberFor<T> {
 
 const paramlessTrigger = triggerMember('session.started');
 const heldForTrigger = triggerMember('session.held_for');
+const playedForTrigger = triggerMember('session.played_for');
 const inactiveForTrigger = triggerMember('account.inactive_for');
 const mediaAddedTrigger = triggerMember('media.added');
 const diskLowTrigger = triggerMember('dvr.disk_low');
@@ -239,6 +240,12 @@ const templateTriggerNodeSchema = z.discriminatedUnion('type', [
     enabled: triggerEnabledSlot,
     params: heldForTrigger.shape.params.extend({
       minutes: slot(heldForTrigger.shape.params.shape.minutes),
+    }),
+  }),
+  playedForTrigger.extend({
+    enabled: triggerEnabledSlot,
+    params: playedForTrigger.shape.params.extend({
+      minutes: slot(playedForTrigger.shape.params.shape.minutes),
     }),
   }),
   inactiveForTrigger.extend({

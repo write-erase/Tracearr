@@ -166,7 +166,11 @@ function automation(
 
 type ParamlessTrigger = Exclude<
   TriggerNode['type'],
-  'session.held_for' | 'account.inactive_for' | 'dvr.disk_low' | 'dvr.disk_ok'
+  | 'session.held_for'
+  | 'session.played_for'
+  | 'account.inactive_for'
+  | 'dvr.disk_low'
+  | 'dvr.disk_ok'
 >;
 
 // media.added is split off so each branch matches one member of the trigger union: with the

@@ -467,6 +467,7 @@ export {
   RUN_SORT_FIELDS,
   triggerNodeSchema,
   heldForParamsSchema,
+  playedForParamsSchema,
   inactiveForParamsSchema,
   diskThresholdParamsSchema,
   DEFAULT_DISK_ALERT_PERCENT,

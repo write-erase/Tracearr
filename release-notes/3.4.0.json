@@ -1,6 +1,6 @@
 {
   "version": "3.4.0",
-  "date": "2026-12-21",
+  "date": "2026-12-22",
   "changes": [
     {
       "type": "new",
@@ -11,6 +11,11 @@
       "type": "new",
       "text": "Bandwidth shows peak combined bitrate over time and the hours spent at each bitrate, for remote or all streams",
       "refs": ["#722"]
+    },
+    {
+      "type": "new",
+      "text": "automations can act when a viewer has played for hours without a break, with a template that stops the stream",
+      "refs": ["#484"]
     },
     {
       "type": "improved",
@@ -40,6 +45,10 @@
     {
       "type": "fix",
       "text": "the scale on the live Dashboard cards no longer jumps on every poll"
+    },
+    {
+      "type": "fix",
+      "text": "JSON webhooks for violations and automation alerts fill data.session with the stream, which was always null"
     },
     {
       "type": "note",

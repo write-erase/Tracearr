@@ -1,11 +1,10 @@
 # Tracearr Fork Information
 
-## December 22, 2026 — Connor's latest main merged: 3.4.0 beta 1 charts and media added
+## December 22, 2026 — Connor's latest main merged: 3.4.0 beta charts and automations
 
-This brings in Connor's latest `main` (up to `449cfb19`, past v3.4.0-beta.1), nineteen commits
-after the December 19 merge. Most of it reworks the charts, and four commits rework the media added
-automation. The rest are Crowdin translations and refreshed lockfiles, and there are no database
-migrations.
+This brings in Connor's latest `main` (up to `7350df6a`, tagged v3.4.0-beta.3), twenty-six commits
+after the December 19 merge. Most of it reworks the charts or adds to automations. The rest are
+Crowdin translations and refreshed lockfiles, and there are no database migrations.
 
 Activity gets an Hours Over Time chart next to Plays Over Time, linked on hover, and Plays Over Time
 can size its buckets to the range. Bandwidth shows the peak combined bitrate and the hours spent at
@@ -30,6 +29,14 @@ message per season instead of one per episode. Its wait is a setting on the trig
 fork's DVR disk alerts carry a free space percentage. Both kinds of trigger now sit side by side in
 the automation schema, the rule builder and the rule descriptions. Templates find each trigger by
 its type, as Connor's new code does, instead of by the fork's fixed order.
+
+A new played for trigger fires once someone has played for a set number of minutes without a break,
+with an option for whether a pause resets the count. It joins the fork's disk alerts in the list of
+triggers that carry settings. A new template stops streams left playing, and violation and
+automation webhooks now carry the stream in `data.session`.
+
+Connor moved the columns a violation reads from its related sessions into one shared list. The
+fork adds its Dispatcharr device id on top, so violation details still name Dispatcharr devices.
 
 ## December 21, 2026 — tofa: live channel logos on the Now Playing card
 

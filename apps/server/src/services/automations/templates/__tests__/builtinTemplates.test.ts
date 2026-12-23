@@ -82,10 +82,11 @@ const TABLE: Array<[string, string, string]> = [
   ['download-burst', 'policies', 'policy'],
   ['no-4k-transcodes', 'policies', 'policy'],
   ['kill-paused-streams', 'housekeeping', 'notification'],
+  ['stop-continuous-play', 'housekeeping', 'notification'],
 ];
 
 describe('builtin template envelopes', () => {
-  it("bundles the thirty-one templates (the design's plus the fork's seven Channels DVR alerts and one Dispatcharr alert), in order", () => {
+  it("bundles the thirty-two templates (the design's plus the fork's seven Channels DVR alerts and one Dispatcharr alert), in order", () => {
     expect(BUILTIN_ENVELOPES.map((envelope) => envelope.slug)).toEqual(TABLE.map(([slug]) => slug));
   });
 

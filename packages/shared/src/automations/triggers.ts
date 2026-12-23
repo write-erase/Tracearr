@@ -160,6 +160,11 @@ export const TRIGGERS = {
     group: 'sessions',
     variables: [...STREAM_VARS, 'minutes'],
   },
+  'session.played_for': {
+    context: 'session',
+    group: 'sessions',
+    variables: [...STREAM_VARS, 'minutes'],
+  },
   'session.watched': { context: 'session', group: 'sessions', variables: STREAM_VARS },
   'account.inactive_for': {
     context: 'account',
@@ -267,6 +272,7 @@ export const TRIGGER_INTRODUCED_IN: Partial<Record<TriggerType, string>> = {
   'dvr.lineup_changed': '3.1.7',
   'dvr.tuner_conflict': '3.3.0',
   'dispatcharr.provider_full': '3.3.0',
+  'session.played_for': '3.4.0',
 };
 export const TRIGGER_TYPES = Object.keys(TRIGGERS) as TriggerType[];
 
@@ -279,6 +285,7 @@ export const NOTIFICATION_ONLY_TRIGGERS = [
 /** Triggers whose node carries params, each validated by its own branch of the schema. */
 const PARAM_TRIGGER_TYPES = [
   'session.held_for',
+  'session.played_for',
   'account.inactive_for',
   'media.added',
   'dvr.disk_low',
@@ -299,6 +306,10 @@ const nodeBase = { id: z.uuid(), enabled: z.boolean() };
 export const heldForParamsSchema = z.strictObject({
   minutes: z.number().int().min(1).max(1440),
   measure: z.enum(['current', 'total']),
+});
+export const playedForParamsSchema = z.strictObject({
+  minutes: z.number().int().min(1).max(1440),
+  pauseResets: z.boolean(),
 });
 export const inactiveForParamsSchema = z.strictObject({
   days: z.number().int().min(1).max(3650),
@@ -321,6 +332,11 @@ export const DEFAULT_DISK_ALERT_PERCENT = 10;
 export const triggerNodeSchema = z.discriminatedUnion('type', [
   z.strictObject({ ...nodeBase, type: z.enum(PARAMLESS_TRIGGER_TYPES) }),
   z.strictObject({ ...nodeBase, type: z.literal('session.held_for'), params: heldForParamsSchema }),
+  z.strictObject({
+    ...nodeBase,
+    type: z.literal('session.played_for'),
+    params: playedForParamsSchema,
+  }),
   z.strictObject({
     ...nodeBase,
     type: z.literal('account.inactive_for'),
