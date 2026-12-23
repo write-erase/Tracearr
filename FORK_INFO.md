@@ -1,10 +1,14 @@
 # Tracearr Fork Information
 
-## December 22, 2026 — Connor's latest main merged: 3.4.0 beta charts and automations
+## December 23, 2026 — Connor's 3.4.0 merged: charts and automations
 
-This brings in Connor's latest `main` (up to `7350df6a`, tagged v3.4.0-beta.3), twenty-six commits
-after the December 19 merge. Most of it reworks the charts or adds to automations. The rest are
-Crowdin translations and refreshed lockfiles, and there are no database migrations.
+This brings in Connor's 3.4.0 (`4f872ca0`), thirty-three commits after the December 19 merge. Most
+of it reworks the charts or adds to automations. The rest are Crowdin translations, refreshed
+lockfiles and dependency updates, and there are no database migrations.
+
+The supervised image pins PostgreSQL 15.20 next to TimescaleDB 2.28.5, the first TimescaleDB that
+keeps scheduled jobs working on that PostgreSQL. The fork's loader pin and npm removal stay as they
+were. Node moves to 26.15.1, pnpm to 12.30.1, Redis to 8.12.2 and Tailscale to 1.106.6.
 
 Activity gets an Hours Over Time chart next to Plays Over Time, linked on hover, and Plays Over Time
 can size its buckets to the range. Bandwidth shows the peak combined bitrate and the hours spent at
