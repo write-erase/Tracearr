@@ -172,14 +172,17 @@ describe('concurrent streams over the shared sweep', () => {
     expect(rows.map(({ total }) => total)).toEqual([1, 0, 0, 0, 0, 0]);
   });
 
-  it('leaves music out', async () => {
+  // The fork's Activity counts music and Live TV with movies and episodes, as it did before the
+  // sweep (fork). Upstream leaves music out here.
+  it('counts music and Live TV (fork)', async () => {
     const base = await seedServer();
     await stream(base, '2025-05-10T20:00:00Z', '2025-05-10T21:00:00Z');
     await stream(base, '2025-05-10T20:00:00Z', '2025-05-10T21:00:00Z', { mediaType: 'track' });
+    await stream(base, '2025-05-10T20:00:00Z', '2025-05-10T21:00:00Z', { mediaType: 'live' });
 
     const rows = await concurrent('2025-05-10T00:00:00Z', '2025-05-11T00:00:00Z', '1 day');
 
-    expect(rows.map(({ total }) => total)).toEqual([1]);
+    expect(rows.map(({ total }) => total)).toEqual([3]);
   });
 });
 

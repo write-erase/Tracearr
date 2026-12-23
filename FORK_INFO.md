@@ -35,9 +35,9 @@ the CPU card "Channels DVR (System)" put every server on its own row.
 Connor's new averages row read each server's process CPU, so Channels DVR, which reports none,
 showed a dash. It now shows the host CPU that its line draws.
 
-The fork's Live TV stays in Activity. Concurrent streams count Live TV sessions, and the plays
-filter still accepts `live` and `track` along with Connor's `movie` and `episode`. Plays split by
-media type still draw Live TV as its own series.
+The fork's Live TV stays in Activity. Concurrent streams count Live TV and music sessions, as they
+did before, where Connor's leave music out. The plays filter still accepts `live` and `track` along
+with Connor's `movie` and `episode`. Plays split by media type still draw Live TV as its own series.
 
 The media added trigger now waits a few minutes, two by default and up to five, and sends one
 message per season instead of one per episode. Its wait is a setting on the trigger, like the
