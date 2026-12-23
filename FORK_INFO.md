@@ -1,5 +1,15 @@
 # Tracearr Fork Information
 
+## December 23, 2026 — Dev images move to an upstream version before the fork releases it
+
+Dev images were numbered after the newest fork release, so a dev build with Connor's 3.4.0 merged
+would still have been a 3.3.3 dev version until the fork released 3.4.0-r1. The dev workflow now
+also reads the newest file in `release-notes/`, which Connor adds with the first work on a version.
+A dev image takes whichever of the two is newer, so this merge's first dev image is `3.4.0-d1`.
+
+Installs on a 3.3.3 dev version are told about it, because a newer upstream version counts as newer
+whatever the build number. Releasing 3.4.0-r1 later doesn't restart the count.
+
 ## December 23, 2026 — Connor's 3.4.0 merged: charts and automations
 
 This brings in Connor's 3.4.0 (`4f872ca0`), thirty-three commits after the December 19 merge. Most
@@ -8,7 +18,8 @@ lockfiles and dependency updates, and there are no database migrations.
 
 The supervised image pins PostgreSQL 15.20 next to TimescaleDB 2.28.5, the first TimescaleDB that
 keeps scheduled jobs working on that PostgreSQL. The fork's loader pin and npm removal stay as they
-were. Node moves to 26.15.1, pnpm to 12.30.1, Redis to 8.12.2 and Tailscale to 1.106.6.
+were. Node moves to 26.15.1, pnpm to 12.30.1, Redis to 8.12.2 and Tailscale to 1.106.6. A fresh
+supervised image built from this merge started cleanly, with PostgreSQL, Redis and Tracearr up.
 
 Activity gets an Hours Over Time chart next to Plays Over Time, linked on hover, and Plays Over Time
 can size its buckets to the range. Bandwidth shows the peak combined bitrate and the hours spent at
