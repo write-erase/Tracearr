@@ -11,7 +11,7 @@ This is an unofficial fork of [Tracearr](https://github.com/connorgallopo/Tracea
 It is not supported by the Tracearr project. Please report problems with it [here](https://github.com/write-erase/Tracearr/issues), not upstream.
 
 > [!WARNING]
-> This image can replace an official Tracearr install in place, using the same database. **Back up first.** There is no guarantee that an update works on every setup.
+> This image can replace an official Tracearr or Distracearr install in place, using the same database. **Back up first.** There is no guarantee that an update works on every setup.
 
 ## What Tracearr Does
 
