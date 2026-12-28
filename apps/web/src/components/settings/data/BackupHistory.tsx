@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { ArchiveRestore, Download, MoreHorizontal, Trash2 } from 'lucide-react';
-import type { BackupListItem } from '@tracearr/shared';
+import { backupDisplayVersion, type BackupListItem } from '@tracearr/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -79,7 +79,7 @@ export function BackupHistory({
       // Nothing checks an uploaded backup for its counts
       sessions: item.metadata.counts?.sessions,
       size: formatBytes(item.size, 2),
-      version: item.metadata.app.version,
+      version: backupDisplayVersion(item.metadata.app),
       item,
     };
   });

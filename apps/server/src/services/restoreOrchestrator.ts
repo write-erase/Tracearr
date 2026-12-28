@@ -15,7 +15,12 @@
  */
 
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
-import type { BackupMetadata, LastRestore, RestorePhase } from '@tracearr/shared';
+import {
+  backupDisplayVersion,
+  type BackupMetadata,
+  type LastRestore,
+  type RestorePhase,
+} from '@tracearr/shared';
 
 import {
   getRestoreProgress,
@@ -501,7 +506,7 @@ export async function orchestrateRestore(
     ownRecord = {
       at: new Date().toISOString(),
       backupCreatedAt: metadata.createdAt,
-      backupVersion: metadata.app.version,
+      backupVersion: backupDisplayVersion(metadata.app),
       outcome: 'failed',
       reason: 'The restore was cut off before it finished.',
       keptDatabase: null,

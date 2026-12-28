@@ -34,6 +34,10 @@ Channels DVR cards keep their row on the dashboard.
 The session details request now also returns the channel and the Dispatcharr playback kind, as the
 History list does.
 
+Backups show the version that made them the way the fork numbers it, such as `3.4.0-r1` instead of
+`3.4.0`. Backups from release images made before this get it from the image tag they recorded. The
+check that a backup is not too new still compares Connor's versions.
+
 The fork's workflow for basemap releases is removed, as the fork has no basemap releases of its own.
 The Docker images take Connor's description, which names tofa and Silo, with the fork's vendor
 label.
