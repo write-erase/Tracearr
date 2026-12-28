@@ -154,6 +154,7 @@
       "system": "System",
       "perServer": "per server",
       "programOnly": "CPU and RAM are what the media server program uses, not the whole machine.",
+      "wholeMachine": "These show the whole machine: {{servers}}.",
       "windowAverage": "2 min avg",
       "notReported": "Not reported",
       "tokenRejected": "Token rejected",

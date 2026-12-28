@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import type { Server } from '@tracearr/shared';
 import { liveAverages } from '@/hooks/queries/useServers';
 import { liveSeries } from '@/test/liveStats';
 import { makeServers } from '@/test/servers';
@@ -72,5 +73,18 @@ describe('ServerResourcesSection', () => {
     expect(drawn.table.mock.lastCall?.[0].servers).toHaveLength(4);
     expect(drawn.resources).not.toHaveBeenCalled();
     expect(screen.getAllByText('dashboard.resources.programOnly')).toHaveLength(1);
+  });
+
+  it('names the servers whose figures are the whole machine (fork)', () => {
+    select(2);
+    const { selectedServers } = selection.value as { selectedServers: Server[] };
+    selectedServers[1] = { ...selectedServers[1], type: 'channels_dvr' } as Server;
+    const { series } = live.value as { series: unknown[] };
+    series[1] = liveSeries(selectedServers[1].id, [null]);
+    render(<ServerResourcesSection />);
+
+    expect(
+      screen.getByText('dashboard.resources.programOnly dashboard.resources.wholeMachine')
+    ).toBeInTheDocument();
   });
 });

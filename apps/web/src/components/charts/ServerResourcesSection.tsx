@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useMultiServerLiveStats, useServerLiveStats } from '@/hooks/queries/useServers';
 import { useServer } from '@/hooks/useServer';
 import { ServerBandwidthChart } from './BandwidthChart';
-import { showsBandwidth, toLiveServers, useSteadyStates } from './liveServers';
+import { showsBandwidth, toLiveServers, useSteadyStates, withHostFigures } from './liveServers';
 import { LiveServerTable } from './LiveServerTable';
 import { LiveChartGrid } from './LiveStatCard';
 import { OneServerCharts } from './OneServerCharts';
@@ -78,8 +78,23 @@ function ServersLive({ servers, asRows }: { servers: Server[]; asRows: boolean }
     return null;
   }
 
+  // Names the figures that are the machine's after all, such as Channels DVR's CPU (fork)
+  const wholeMachine = servers.flatMap((server) => {
+    const stats = series.find((s) => s.serverId === server.id);
+    const figures = stats ? withHostFigures(server, stats).systemFigures : [];
+    if (figures.length === 0) return [];
+    const names = figures.map((key) => (key === 'processCpuUtilization' ? 'CPU' : 'RAM'));
+    return [`${server.name} (${names.join(', ')})`];
+  });
+  const note = [
+    t('dashboard.resources.programOnly'),
+    ...(wholeMachine.length > 0
+      ? [t('dashboard.resources.wholeMachine', { servers: wholeMachine.join(', ') })]
+      : []),
+  ].join(' ');
+
   return (
-    <Section note={t('dashboard.resources.programOnly')}>
+    <Section note={note}>
       {asRows ? (
         <Card className="py-4">
           <CardContent>
