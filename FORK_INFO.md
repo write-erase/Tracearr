@@ -1,5 +1,27 @@
 # Tracearr Fork Information
 
+## December 28, 2026 — Release v3.5.0-r1
+
+Built on Connor's 3.5.0, released today, which #117 merged. Since 3.4.0-r1:
+
+- A restore loads the backup beside the live data and swaps it in once it is complete. A restore
+  that fails leaves the live data as it was. The fork's own migration records come along (#117).
+- With four or more servers, the dashboard and library pages list them by name in a table.
+  Dispatcharr and Channels DVR are in it, with the machine's CPU or RAM where they report none of
+  their own (#117), and a note above the live stats names those servers (#119).
+- The image ships a smaller world map. Existing installs download the full one, about 540 MB, once
+  after the update, unless the standard map is picked in Settings → General → Behavior (#117).
+- Library pages show only the servers you selected, and session details include the channel and the
+  Dispatcharr playback type (#117).
+- Backups show the fork's version, such as `3.4.0-r1` instead of `3.4.0` (#118).
+- The README says that Channels DVR streams can be stopped on TV devices, and not in the Channels
+  app on an iPhone or a Mac (#119).
+
+There are no new database migrations since 3.4.0-r1. The full test suite passed, with the restore
+tests on the oldest and newest supported databases. The dashboard, live stats, library pages,
+backups and stopping Dispatcharr and Channels DVR streams were checked on a dev image. The README's
+pinned example is `3.5.0-r1`.
+
 ## December 28, 2026 — Connor's 3.5.0 merged
 
 This brings in Connor's 3.5.0 (`59f2db01`), 82 commits after 3.4.0. There are no database
