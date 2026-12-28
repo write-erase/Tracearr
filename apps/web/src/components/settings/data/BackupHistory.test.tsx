@@ -20,6 +20,16 @@ function backup(overrides: Partial<BackupListItem> = {}): BackupListItem {
 }
 
 describe('BackupHistory', () => {
+  it('shows the fork version a backup was made with (fork)', () => {
+    const made = backup();
+    made.metadata.app = { version: '3.4.0', commit: 'abc', tag: 'v3.4.0-r1' };
+    render(
+      <BackupHistory backups={[made]} isLoading={false} onRestore={vi.fn()} onDelete={vi.fn()} />
+    );
+
+    expect(screen.getByRole('cell', { name: '3.4.0-r1' })).toBeInTheDocument();
+  });
+
   it('shows the date, type, size and version, and never the filename as a column', () => {
     render(
       <BackupHistory

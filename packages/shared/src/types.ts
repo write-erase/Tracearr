@@ -4114,9 +4114,12 @@ export interface BackupMetadata {
   format: 1;
   createdAt: string;
   app: {
+    /** Connor's version, which a restore compares with the running one */
     version: string;
     commit: string;
     tag: string;
+    /** The fork's own version (3.5.0-r1, 3.5.0-d2); absent from backups made before 3.5.0-r1 */
+    forkVersion?: string;
   };
   database: {
     pgVersion: string;

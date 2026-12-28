@@ -1161,6 +1161,7 @@ export {
 } from './releaseVersion.js';
 
 // Dev image versions (fork)
+export { backupDisplayVersion } from './backupVersion.js';
 export { parseForkDevVersion, type ParsedForkDevVersion } from './forkDevVersion.js';
 
 // Release notes

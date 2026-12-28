@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  backupDisplayVersion,
   RESTORE_PHASES,
   compareVersions,
   pickRestoreVersion,
@@ -369,7 +370,7 @@ export function RestoreCard({ backup, onClose }: { backup: BackupListItem; onClo
           <dt className="text-muted-foreground">{t('common:labels.date')}</dt>
           <dd>{dateLabel(backup.createdAt)}</dd>
           <dt className="text-muted-foreground">{t('backup.version')}</dt>
-          <dd>{backup.metadata.app.version}</dd>
+          <dd>{backupDisplayVersion(backup.metadata.app)}</dd>
           <dt className="text-muted-foreground">{t('backup.restore.databaseSize')}</dt>
           <dd>{formatBytes(backup.metadata.database.databaseSize, 2)}</dd>
           <dt className="text-muted-foreground">{t('backup.restore.sessions')}</dt>

@@ -44,6 +44,7 @@ import { sessions, users, servers, automations, libraryItems } from '../db/schem
 
 import { dumpWhole } from './databaseDump.js';
 import { getCurrentVersion, getCurrentCommit, getCurrentTag } from '../jobs/versionCheckQueue.js';
+import { getBuildInfo } from '../utils/buildInfo.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -489,6 +490,8 @@ async function buildMetadata(
 
   const pgVersion = await getPgServerVersion(pgEnv);
 
+  const { forkVersion } = getBuildInfo();
+
   return {
     format: 1,
     createdAt: new Date().toISOString(),
@@ -496,6 +499,7 @@ async function buildMetadata(
       version: getCurrentVersion(),
       commit: getCurrentCommit() ?? '',
       tag: getCurrentTag() ?? '',
+      ...(forkVersion ? { forkVersion } : {}),
     },
     database: {
       pgVersion,
