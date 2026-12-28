@@ -151,6 +151,14 @@
     "resources": {
       "system": "",
       "perServer": "",
+      "programOnly": "",
+      "windowAverage": "",
+      "notReported": "",
+      "tokenRejected": "",
+      "noTraffic": "",
+      "needsPlugin": "",
+      "pluginProblem": "",
+      "lastReading": "",
       "average": "",
       "total": ""
     },
@@ -474,7 +482,6 @@
     "overview": {
       "lastUpdated": "Viimeksi päivitetty:",
       "totalItems": "Kohteita Yhteensä",
-      "shows": "näyttää",
       "added": "Lisätty",
       "libraryGrowth": "Kirjaston Kasvu",
       "failedToLoad": "Kirjaston tilastojen lataaminen epäonnistui",
@@ -502,10 +509,10 @@
       "codecBrowse": {
         "movies": "Selaa elokuvia",
         "shows": "Selaa TV-ohjelmia",
-        "movieCount_one": "{{count}} elokuva",
-        "movieCount_other": "{{count}} elokuvaa",
-        "episodeCount_one": "{{count}} jakso",
-        "episodeCount_other": "{{count}} jaksoa"
+        "movieCount_one": "{{count, number}} elokuva",
+        "movieCount_other": "{{count, number}} elokuvaa",
+        "episodeCount_one": "{{count, number}} jakso",
+        "episodeCount_other": "{{count, number}} jaksoa"
       },
       "codec": {
         "title": "",
@@ -520,14 +527,15 @@
         "noMusic": {
           "title": "",
           "description": ""
-        }
+        },
+        "inOther": ""
       },
       "resolution": {
-        "tooltip": "",
-        "empty": "",
         "itemCount_one": "",
         "itemCount_other": ""
-      }
+      },
+      "shareNote": "",
+      "openFullSize": ""
     },
     "storage": {
       "totalStorage": "Tallennustila Yhteensä",
@@ -551,7 +559,6 @@
       "duplicatesTitle": "Kaksoiskappaleet",
       "duplicatesSubtitle": "Nimikkeet, jotka on tallennettu useampaan kuin yhteen tiedostoon palvelinten, kirjastojen ja versioiden välillä.",
       "growthPreChangeover": "perustuu päivitystä edeltävään historiaan",
-      "loadingDuplicates": "Ladataan kaksoiskappaleita...",
       "duplicatesFailed": "Kaksoiskappaleiden lataaminen epäonnistui",
       "noDuplicatesTitle": "Kaksoiskappaleita ei löytynyt",
       "noDuplicatesDesc": "Ei havaittuja nimikkeitä, joissa olisi useampi kuin yksi fyysinen tiedosto.",
@@ -623,13 +630,15 @@
         "versions": "",
         "label": ""
       },
+      "shrinkPerMonth": "",
       "groupCount_one": "",
       "groupCount_other": "",
       "itemCount_one": "",
-      "itemCount_other": ""
+      "itemCount_other": "",
+      "predictedIn_one": "",
+      "predictedIn_other": ""
     },
     "watch": {
-      "watched": "Katsottu",
       "totalWatchTime": "Katseluaika yhteensä",
       "completed": "Valmis",
       "peakHour": "Huippu Tunti",
@@ -660,8 +669,8 @@
           "description": ""
         }
       },
-      "percentWatchedValue": "",
-      "avgPerItemValue": "",
+      "playedOfValue": "",
+      "avgPlaysPerItemValue": "",
       "top": {
         "movies": {
           "empty": {
@@ -760,11 +769,7 @@
         "titles_other": ""
       },
       "monthly": {
-        "watchCount": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watchCount": ""
       },
       "growth": {
         "empty": {
@@ -773,22 +778,16 @@
         }
       },
       "hourly": {
-        "watches": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watches": ""
       },
       "completion": {
         "inProgress": "",
-        "notStarted": "",
+        "notPlayedInRange": "",
         "empty": {
-          "title": "",
-          "description": ""
-        },
-        "tooltip_one": "",
-        "tooltip_other": ""
+          "title": ""
+        }
       },
+      "ownScale": "",
       "watchesValue_one": "",
       "watchesValue_other": ""
     }
@@ -1049,7 +1048,7 @@
       "message_client": {
         "label": "Lähetä viesti asiakasohjelmaan",
         "description": "Lähetä viesti mediasoittimelle",
-        "hint": "Vain Jellyfin ja Emby. Plex tukee viestejä vain, kun striimi lopetetaan.",
+        "hint": "Vain Jellyfin, Emby ja Silo. Silo-soitin, jolla ei ole reaaliaikaista yhteyttä Siloon, ei saa viestiä. Plex ja tofa näyttävät viestin vain, kun striimi lopetetaan.",
         "fields": {
           "target": {
             "description": "Mihin istuntoihin viesti lähetetään"
@@ -2448,7 +2447,10 @@
     "interruptionDescription": "Yksi tai useampi taustaosan palvelu ei ole käytettävissä. Tämä sivu päivittyy automaattisesti, kun yhteys palautetaan.",
     "unreachable": "Ei saada yhteyttä Tracearr-palvelimeen juuri nyt. Reaaliaikaiset päivitykset on keskeytetty ja jatkuvat itsestään.",
     "restoreTitle": "Palautetaan varmuuskopiosta...",
+    "restoreDuration": "",
     "restoreFailed": "Palautus epäonnistui",
+    "restoreDataUnchanged": "",
+    "restoreRecovering": "",
     "restorePhase": {
       "validating": "Varmuuskopiota tarkistetaan",
       "creating_restore_point": "Luodaan palautuspistettä",
@@ -2492,6 +2494,7 @@
     "lastSeen": "",
     "areaName": "",
     "areaPlaces": "",
+    "onlyServer": "",
     "noneInView": "",
     "showAll": "",
     "streamCount_one": "",
@@ -2507,12 +2510,14 @@
   },
   "devices": {
     "analyzedSessions": "Analysoidut istunnot",
+    "analyzedSessionsScope": "",
     "directPlayRate": "Suoran toiston osuus",
     "videoAndAudio": "Video + ääni",
     "uniqueDevices": "Yksilölliset Laitteet",
     "uniqueCodecs": "Yksilölliset Koodekit",
     "deviceHealth": "Laitteen Terveys",
     "deviceHealthDesc": "Suoran toiston osuus laitetyypin mukaan.",
+    "deviceHealthOrder": "",
     "transcodeHotspots": "Transkoodauksen hotspotit",
     "transcodeHotspotsDesc": "Yhdistelmät, jotka aiheuttavat eniten transkoodeja",
     "deviceAndCodec": "Laite + Koodi",
@@ -2521,13 +2526,16 @@
     "noTranscodeHotspots": "Ei transkoodauksen hotspotteja",
     "compatibilityMatrix": "Yhteensopivuus Matriisi",
     "compatibilityMatrixDesc": "Suoran toiston osuus laitteittain ja videokoodekeittain. Lajiteltu istuntomäärän mukaan.",
+    "compatibilityMatrixServers": "",
     "noDeviceDataPeriod": "Laitteen tietoja ei ole tänä aikana",
     "legend": "Selite:",
     "directPlayHigh": "≥80 % Suora",
     "directPlayMid": "50-79%",
     "directPlayLow": "<50%",
-    "analyzedSessionsTooltip_one": "",
-    "analyzedSessionsTooltip_other": ""
+    "transcodedOf_one": "",
+    "transcodedOf_other": "",
+    "compatibilityMatrixMinimum_one": "",
+    "compatibilityMatrixMinimum_other": ""
   },
   "downloads": {
     "dataDownloaded": "",
@@ -2546,12 +2554,23 @@
   "statsBandwidth": {
     "dataTransferred": "Siirretty Tiedosto",
     "avgBitrate": "Keskim. Bittinopeus",
-    "avgBitrateMbps": "Keskimääräinen Bittinopeus (MBPS)",
     "peakBitrate": "Huippu: {{value}} Mbps",
     "totalWatchTime": "Katseluaika yhteensä",
     "uniqueUsers": "Yksilölliset Käyttäjät",
-    "dailyUsage": "Päivittäinen Kaistanleveyden Käyttö",
-    "dailyUsageDesc": "Keskimääräinen bittinopeus ja istuntojen määrä ajan myötä",
+    "dailyUsage": "Kaistanleveyden käyttö",
+    "usageView": "",
+    "usageData": "",
+    "usageAverage": "",
+    "usageByWeek": "",
+    "usageByMonth": "",
+    "sessionsPerDay": "",
+    "sessionsPerWeek": "",
+    "sessionsPerMonth": "",
+    "listPeriod": "",
+    "wholeRange": "",
+    "serverPeak": "",
+    "serverPeaks": "",
+    "chooseServer": "",
     "noData": "Kaistanleveyttä ei ole saatavilla",
     "topPeopleTitle": "",
     "topPeopleCaption": "",
@@ -2563,6 +2582,7 @@
     "allStreams": "",
     "shareOfStreaming": "",
     "bandRange": "",
+    "streamsAtPeak_one": "",
     "streamsAtPeak_other": ""
   },
   "statsUsers": {
@@ -2763,8 +2783,8 @@
         "title": ""
       },
       "chart": {
-        "itemCount_one": "{{count}} nimike",
-        "itemCount_other": "{{count}} nimikettä"
+        "itemCount_one": "{{count, number}} nimike",
+        "itemCount_other": "{{count, number}} nimikettä"
       },
       "table": {
         "title": "Tyylilajien jakautuminen",
@@ -3007,9 +3027,9 @@
           "watch_time": "Katseluaika",
           "viewers": "Katsojat"
         },
-        "count": "{{loaded}} / {{total}} nimikkeestä · {{size}}",
-        "countTotal_one": "{{count}} nimike · {{size}}",
-        "countTotal_other": "{{count}} nimikettä · {{size}}"
+        "count": "{{loaded, number}} / {{total, number}} nimikkeestä · {{size}}",
+        "countTotal_one": "{{count, number}} nimike · {{size}}",
+        "countTotal_other": "{{count, number}} nimikettä · {{size}}"
       },
       "scrubber": {
         "label": "Siirry kirjaimeen",

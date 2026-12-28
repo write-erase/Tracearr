@@ -151,6 +151,14 @@
     "resources": {
       "system": "",
       "perServer": "",
+      "programOnly": "",
+      "windowAverage": "",
+      "notReported": "",
+      "tokenRejected": "",
+      "noTraffic": "",
+      "needsPlugin": "",
+      "pluginProblem": "",
+      "lastReading": "",
       "average": "",
       "total": ""
     },
@@ -474,7 +482,6 @@
     "overview": {
       "lastUpdated": "Última actualización:",
       "totalItems": "Total de artículos",
-      "shows": "series",
       "added": "Añadido",
       "libraryGrowth": "Crecimiento de la biblioteca",
       "failedToLoad": "Error al cargar las estadísticas de la biblioteca",
@@ -520,14 +527,15 @@
         "noMusic": {
           "title": "",
           "description": ""
-        }
+        },
+        "inOther": ""
       },
       "resolution": {
-        "tooltip": "",
-        "empty": "",
         "itemCount_one": "",
         "itemCount_other": ""
-      }
+      },
+      "shareNote": "",
+      "openFullSize": ""
     },
     "storage": {
       "totalStorage": "Almacenamiento total",
@@ -551,7 +559,6 @@
       "duplicatesTitle": "",
       "duplicatesSubtitle": "",
       "growthPreChangeover": "",
-      "loadingDuplicates": "",
       "duplicatesFailed": "",
       "noDuplicatesTitle": "",
       "noDuplicatesDesc": "",
@@ -623,13 +630,15 @@
         "versions": "",
         "label": ""
       },
+      "shrinkPerMonth": "",
       "groupCount_one": "",
       "groupCount_other": "",
       "itemCount_one": "",
-      "itemCount_other": ""
+      "itemCount_other": "",
+      "predictedIn_one": "",
+      "predictedIn_other": ""
     },
     "watch": {
-      "watched": "Visto",
       "totalWatchTime": "Tiempo total de visualización",
       "completed": "Completado",
       "peakHour": "Hora pico",
@@ -660,8 +669,8 @@
           "description": ""
         }
       },
-      "percentWatchedValue": "",
-      "avgPerItemValue": "",
+      "playedOfValue": "",
+      "avgPlaysPerItemValue": "",
       "top": {
         "movies": {
           "empty": {
@@ -760,11 +769,7 @@
         "titles_other": ""
       },
       "monthly": {
-        "watchCount": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watchCount": ""
       },
       "growth": {
         "empty": {
@@ -773,22 +778,16 @@
         }
       },
       "hourly": {
-        "watches": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watches": ""
       },
       "completion": {
         "inProgress": "",
-        "notStarted": "",
+        "notPlayedInRange": "",
         "empty": {
-          "title": "",
-          "description": ""
-        },
-        "tooltip_one": "",
-        "tooltip_other": ""
+          "title": ""
+        }
       },
+      "ownScale": "",
       "watchesValue_one": "",
       "watchesValue_other": ""
     }
@@ -2448,7 +2447,10 @@
     "interruptionDescription": "Uno o más servicios de backend no están disponibles. Esta página se actualizará automáticamente cuando se restablezca la conectividad.",
     "unreachable": "",
     "restoreTitle": "Restaurando desde la copia de seguridad...",
+    "restoreDuration": "",
     "restoreFailed": "Restauración fallida",
+    "restoreDataUnchanged": "",
+    "restoreRecovering": "",
     "restorePhase": {
       "validating": "Validando copia de seguridad",
       "creating_restore_point": "Creando punto de restauración",
@@ -2492,6 +2494,7 @@
     "lastSeen": "",
     "areaName": "",
     "areaPlaces": "",
+    "onlyServer": "",
     "noneInView": "",
     "showAll": "",
     "streamCount_one": "",
@@ -2507,12 +2510,14 @@
   },
   "devices": {
     "analyzedSessions": "",
+    "analyzedSessionsScope": "",
     "directPlayRate": "Tasa de reproducción directa",
     "videoAndAudio": "",
     "uniqueDevices": "Dispositivos únicos",
     "uniqueCodecs": "Códecs únicos",
     "deviceHealth": "Salud del dispositivo",
     "deviceHealthDesc": "Tasa de reproducción directa por tipo de dispositivo",
+    "deviceHealthOrder": "",
     "transcodeHotspots": "Puntos críticos de transcodificación",
     "transcodeHotspotsDesc": "Las combinaciones causan la mayoría de transcodificaciones",
     "deviceAndCodec": "Dispositivo + Códec",
@@ -2521,13 +2526,16 @@
     "noTranscodeHotspots": "No hay puntos críticos de transcodificación",
     "compatibilityMatrix": "Matrimonio de compatibilidad",
     "compatibilityMatrixDesc": "Tasas de reproducción directa por dispositivo y códec de vídeo. Ordenadas por volumen de sesión.",
+    "compatibilityMatrixServers": "",
     "noDeviceDataPeriod": "No hay datos de dispositivo en este período",
     "legend": "Leyenda:",
     "directPlayHigh": "80% Directo",
     "directPlayMid": "",
     "directPlayLow": "",
-    "analyzedSessionsTooltip_one": "",
-    "analyzedSessionsTooltip_other": ""
+    "transcodedOf_one": "",
+    "transcodedOf_other": "",
+    "compatibilityMatrixMinimum_one": "",
+    "compatibilityMatrixMinimum_other": ""
   },
   "downloads": {
     "dataDownloaded": "",
@@ -2546,12 +2554,23 @@
   "statsBandwidth": {
     "dataTransferred": "Datos Transferidos",
     "avgBitrate": "Tasa de bits media",
-    "avgBitrateMbps": "Tasa de bits media (Mbps)",
     "peakBitrate": "Pico: {{value}} Mbps",
     "totalWatchTime": "Tiempo total de visualización",
     "uniqueUsers": "Usuarios únicos",
-    "dailyUsage": "Uso de ancho de banda diario",
-    "dailyUsageDesc": "Tasa de bits media y recuento de sesiones a lo largo del tiempo",
+    "dailyUsage": "Uso de ancho de banda",
+    "usageView": "",
+    "usageData": "",
+    "usageAverage": "",
+    "usageByWeek": "",
+    "usageByMonth": "",
+    "sessionsPerDay": "",
+    "sessionsPerWeek": "",
+    "sessionsPerMonth": "",
+    "listPeriod": "",
+    "wholeRange": "",
+    "serverPeak": "",
+    "serverPeaks": "",
+    "chooseServer": "",
     "noData": "No hay datos de ancho de banda disponibles",
     "topPeopleTitle": "",
     "topPeopleCaption": "",
@@ -2563,6 +2582,7 @@
     "allStreams": "",
     "shareOfStreaming": "",
     "bandRange": "",
+    "streamsAtPeak_one": "",
     "streamsAtPeak_other": ""
   },
   "statsUsers": {

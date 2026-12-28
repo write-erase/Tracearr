@@ -56,7 +56,8 @@
     "connected": "Συνδεδεμένο",
     "saving": "Αποθηκεύεται...",
     "dismissing": "Απόρριψη...",
-    "acknowledging": "Αναγνώριση..."
+    "acknowledging": "Αναγνώριση...",
+    "unreachable": ""
   },
   "playback": {
     "playing": "Αναπαραγωγή",
@@ -179,7 +180,9 @@
     "selectRow": "Επιλογή γραμμής",
     "pageOf": "",
     "pagination": "",
-    "goToPage": ""
+    "goToPage": "",
+    "sortedAscending": "",
+    "sortedDescending": ""
   },
   "filters": {
     "clearAll": "",
@@ -278,6 +281,7 @@
     "noSessionsFound": "Δεν βρέθηκαν συνεδρίες",
     "noUserData": "Δεν υπάρχουν διαθέσιμα δεδομένα χρήστη",
     "noPlayData": "",
+    "nothingPlayedInRange": "",
     "noLocationData": ""
   },
   "confirmations": {

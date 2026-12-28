@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('maplibre-gl', () => ({ addProtocol: vi.fn(), setWorkerUrl: vi.fn() }));
 vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: 'worker.js' }));
 vi.mock('pmtiles', () => ({
+  EtagMismatch: class extends Error {},
+  FetchSource: class {
+    getKey() {
+      return '/map/basemap';
+    }
+  },
   PMTiles: class {
+    constructor(public source: unknown) {}
     getHeader() {
       return Promise.resolve({ maxZoom: 8 });
     }
@@ -23,13 +30,13 @@ import {
   addDataLayers,
   checkBasemap,
   HEAT_FADE,
-  hasMapPosition,
   locationsGeojson,
   mapMaxZoom,
   oklchRgb,
   worldFillZoom,
 } from './maplibre';
 import { locationKey } from './locationKey';
+import { hasMapPosition } from './mapPosition';
 
 function location(overrides: Partial<LocationStats>): LocationStats {
   return {

@@ -56,7 +56,8 @@
     "connected": "متصل",
     "saving": "حفظ...",
     "dismissing": "جارٍ الرفض...",
-    "acknowledging": "اعتراف..."
+    "acknowledging": "اعتراف...",
+    "unreachable": ""
   },
   "playback": {
     "playing": "تشغيل",
@@ -179,7 +180,9 @@
     "selectRow": "حدد الصف",
     "pageOf": "",
     "pagination": "",
-    "goToPage": ""
+    "goToPage": "",
+    "sortedAscending": "",
+    "sortedDescending": ""
   },
   "filters": {
     "clearAll": "",
@@ -228,12 +231,12 @@
     "user_few": "{{count}} مستخدمون",
     "user_many": "{{count}} مستخدمون",
     "user_other": "{{count}} مستخدمون",
-    "session_zero": "جلسات {{count}}",
+    "session_zero": "جلسات {{count, number}}",
     "session_one": "",
-    "session_two": "جلسات {{count}}",
-    "session_few": "جلسات {{count}}",
-    "session_many": "جلسات {{count}}",
-    "session_other": "جلسات {{count}}",
+    "session_two": "جلسات {{count, number}}",
+    "session_few": "جلسات {{count, number}}",
+    "session_many": "جلسات {{count, number}}",
+    "session_other": "جلسات {{count, number}}",
     "download_zero": "",
     "download_one": "",
     "download_two": "",
@@ -358,6 +361,7 @@
     "noSessionsFound": "لم يتم العثور على جلسات",
     "noUserData": "لا تتوفر بيانات المستخدم",
     "noPlayData": "",
+    "nothingPlayedInRange": "",
     "noLocationData": ""
   },
   "confirmations": {

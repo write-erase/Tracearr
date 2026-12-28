@@ -21,6 +21,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { playsBreakdownQuerySchema, playsQuerySchema } from '@tracearr/shared';
 import {
+  databaseZone,
   SERIES_BUCKET_INTERVAL,
   getBucketInterval,
   rangeBucket,
@@ -64,7 +65,7 @@ export const playsRoutes: FastifyPluginAsync = async (app) => {
     const now = new Date();
     const dateRange = resolveDateRange(period, startDate, endDate, now);
     // Default to UTC for backwards compatibility
-    const tz = timezone ?? 'UTC';
+    const tz = await databaseZone(timezone ?? 'UTC');
 
     const resolvedIds = resolveServerIds(authUser, serverId, serverIds);
     const serverFilter = scopedServerFragment(resolvedIds, request.scope);
@@ -87,9 +88,14 @@ export const playsRoutes: FastifyPluginAsync = async (app) => {
       return { data };
     }
 
-    const bucketInterval = SERIES_BUCKET_INTERVAL[rangeBucket(period, dateRange)];
+    const bucketInterval = SERIES_BUCKET_INTERVAL[rangeBucket(dateRange)];
     const [data, meta] = await Promise.all([
-      queryPlaysOverTime({ ...playsParams, bucketInterval, withDuration: true }),
+      queryPlaysOverTime({
+        ...playsParams,
+        bucketInterval,
+        withDuration: true,
+        omitSkippedHours: true,
+      }),
       seriesMeta({ bucketInterval, timezone: tz, dateRange, now }),
     ]);
 
@@ -111,7 +117,7 @@ export const playsRoutes: FastifyPluginAsync = async (app) => {
     const authUser = request.user;
     const dateRange = resolveDateRange(period, startDate, endDate);
     // Default to UTC for backwards compatibility
-    const tz = timezone ?? 'UTC';
+    const tz = await databaseZone(timezone ?? 'UTC');
 
     const resolvedIds = resolveServerIds(authUser, serverId, serverIds);
     const serverFilter = scopedServerFragment(resolvedIds, await viewScope(request));
@@ -145,7 +151,7 @@ export const playsRoutes: FastifyPluginAsync = async (app) => {
     const authUser = request.user;
     const dateRange = resolveDateRange(period, startDate, endDate);
     // Default to UTC for backwards compatibility
-    const tz = timezone ?? 'UTC';
+    const tz = await databaseZone(timezone ?? 'UTC');
 
     const resolvedIds = resolveServerIds(authUser, serverId, serverIds);
     const serverFilter = scopedServerFragment(resolvedIds, await viewScope(request));

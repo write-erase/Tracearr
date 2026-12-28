@@ -72,6 +72,7 @@ import {
   clearPendingLibraryEventSync,
   recordLibraryEvent,
   clearPendingLibraryEventSyncs,
+  flushPendingRemovals,
 } from './libraryEventSync.js';
 import type { CacheService, PubSubService } from './cache.js';
 
@@ -298,6 +299,7 @@ export class SSEManager extends EventEmitter {
 
     this.connections.clear();
     clearPendingLibraryEventSyncs();
+    await flushPendingRemovals();
   }
 
   /**
@@ -471,6 +473,7 @@ export class SSEManager extends EventEmitter {
       connection.dispatcharrRealtime.removeAllListeners();
       connection.dispatcharrRealtime.disconnect();
     }
+    await flushPendingRemovals(serverId);
 
     this.connections.delete(serverId);
     this.lastNudgeAt.delete(serverId);

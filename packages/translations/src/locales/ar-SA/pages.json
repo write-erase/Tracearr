@@ -159,6 +159,14 @@
     "resources": {
       "system": "",
       "perServer": "",
+      "programOnly": "",
+      "windowAverage": "",
+      "notReported": "",
+      "tokenRejected": "",
+      "noTraffic": "",
+      "needsPlugin": "",
+      "pluginProblem": "",
+      "lastReading": "",
       "average": "",
       "total": ""
     },
@@ -570,7 +578,6 @@
     "overview": {
       "lastUpdated": "آخر تحديث:",
       "totalItems": "مجموع العناصر",
-      "shows": "مسلسل",
       "added": "أضيف",
       "libraryGrowth": "نمو المكتبة",
       "failedToLoad": "فشل تحميل إحصائيات المكتبة",
@@ -632,18 +639,19 @@
         "noMusic": {
           "title": "",
           "description": ""
-        }
+        },
+        "inOther": ""
       },
       "resolution": {
-        "tooltip": "",
-        "empty": "",
         "itemCount_zero": "",
         "itemCount_one": "",
         "itemCount_two": "",
         "itemCount_few": "",
         "itemCount_many": "",
         "itemCount_other": ""
-      }
+      },
+      "shareNote": "",
+      "openFullSize": ""
     },
     "storage": {
       "totalStorage": "إجمالي التخزين",
@@ -667,7 +675,6 @@
       "duplicatesTitle": "",
       "duplicatesSubtitle": "",
       "growthPreChangeover": "",
-      "loadingDuplicates": "",
       "duplicatesFailed": "",
       "noDuplicatesTitle": "",
       "noDuplicatesDesc": "",
@@ -751,6 +758,7 @@
         "versions": "",
         "label": ""
       },
+      "shrinkPerMonth": "",
       "groupCount_zero": "",
       "groupCount_one": "",
       "groupCount_two": "",
@@ -762,10 +770,15 @@
       "itemCount_two": "",
       "itemCount_few": "",
       "itemCount_many": "",
-      "itemCount_other": ""
+      "itemCount_other": "",
+      "predictedIn_zero": "",
+      "predictedIn_one": "",
+      "predictedIn_two": "",
+      "predictedIn_few": "",
+      "predictedIn_many": "",
+      "predictedIn_other": ""
     },
     "watch": {
-      "watched": "مشاهدة",
       "totalWatchTime": "مجموع وقت المشاهدة",
       "completed": "مكتمل",
       "peakHour": "ساعة الذروة",
@@ -796,8 +809,8 @@
           "description": ""
         }
       },
-      "percentWatchedValue": "",
-      "avgPerItemValue": "",
+      "playedOfValue": "",
+      "avgPlaysPerItemValue": "",
       "top": {
         "movies": {
           "empty": {
@@ -908,11 +921,7 @@
         "titles_other": ""
       },
       "monthly": {
-        "watchCount": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watchCount": ""
       },
       "growth": {
         "empty": {
@@ -921,26 +930,16 @@
         }
       },
       "hourly": {
-        "watches": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watches": ""
       },
       "completion": {
         "inProgress": "",
-        "notStarted": "",
+        "notPlayedInRange": "",
         "empty": {
-          "title": "",
-          "description": ""
-        },
-        "tooltip_zero": "",
-        "tooltip_one": "",
-        "tooltip_two": "",
-        "tooltip_few": "",
-        "tooltip_many": "",
-        "tooltip_other": ""
+          "title": ""
+        }
       },
+      "ownScale": "",
       "watchesValue_zero": "",
       "watchesValue_one": "",
       "watchesValue_two": "",
@@ -2688,7 +2687,10 @@
     "interruptionDescription": "واحدة أو أكثر من خدمات النسخ الاحتياطي أصبحت غير متوفرة. سيتم تحديث هذه الصفحة تلقائياً عند استعادة الاتصال.",
     "unreachable": "",
     "restoreTitle": "الاستعادة من النسخة الاحتياطية...",
+    "restoreDuration": "",
     "restoreFailed": "فشل الاستعادة",
+    "restoreDataUnchanged": "",
+    "restoreRecovering": "",
     "restorePhase": {
       "validating": "التحقق من النسخ الاحتياطي",
       "creating_restore_point": "إنشاء نقطة الاستعادة",
@@ -2732,6 +2734,7 @@
     "lastSeen": "",
     "areaName": "",
     "areaPlaces": "",
+    "onlyServer": "",
     "noneInView": "",
     "showAll": "",
     "streamCount_zero": "",
@@ -2767,12 +2770,14 @@
   },
   "devices": {
     "analyzedSessions": "",
+    "analyzedSessionsScope": "",
     "directPlayRate": "معدل التشغيل المباشر",
     "videoAndAudio": "الفيديو + الصوت",
     "uniqueDevices": "أجهزة فريدة",
     "uniqueCodecs": "ترميز فريد",
     "deviceHealth": "صحة الجهاز",
     "deviceHealthDesc": "معدل التشغيل المباشر حسب نوع الجهاز",
+    "deviceHealthOrder": "",
     "transcodeHotspots": "النقاط الساخنة لتحويل الترميز",
     "transcodeHotspotsDesc": "التركيبات المتسببة في أكثر التعاملات",
     "deviceAndCodec": "الجهاز + الترميز",
@@ -2781,17 +2786,24 @@
     "noTranscodeHotspots": "لا توجد نقاط ساخنة لتحويل الترميز",
     "compatibilityMatrix": "مصفوفة التوافق",
     "compatibilityMatrixDesc": "معدلات التشغيل المباشر حسب الجهاز وترميز الفيديو. مرتبة حسب حجم الجلسة.",
+    "compatibilityMatrixServers": "",
     "noDeviceDataPeriod": "لا توجد بيانات الجهاز في هذه الفترة",
     "legend": "اسطوري:",
     "directPlayHigh": "> 80% مباشر",
     "directPlayMid": "",
     "directPlayLow": "",
-    "analyzedSessionsTooltip_zero": "",
-    "analyzedSessionsTooltip_one": "",
-    "analyzedSessionsTooltip_two": "",
-    "analyzedSessionsTooltip_few": "",
-    "analyzedSessionsTooltip_many": "",
-    "analyzedSessionsTooltip_other": ""
+    "transcodedOf_zero": "",
+    "transcodedOf_one": "",
+    "transcodedOf_two": "",
+    "transcodedOf_few": "",
+    "transcodedOf_many": "",
+    "transcodedOf_other": "",
+    "compatibilityMatrixMinimum_zero": "",
+    "compatibilityMatrixMinimum_one": "",
+    "compatibilityMatrixMinimum_two": "",
+    "compatibilityMatrixMinimum_few": "",
+    "compatibilityMatrixMinimum_many": "",
+    "compatibilityMatrixMinimum_other": ""
   },
   "downloads": {
     "dataDownloaded": "",
@@ -2814,12 +2826,23 @@
   "statsBandwidth": {
     "dataTransferred": "البيانات المنقولة",
     "avgBitrate": "متوسط معدل البيتر",
-    "avgBitrateMbps": "متوسط معدل البيت (Mbps)",
     "peakBitrate": "الذروة: {{value}} Mbps",
     "totalWatchTime": "مجموع وقت المشاهدة",
     "uniqueUsers": "المستخدمين الفريدين",
-    "dailyUsage": "استخدام عرض التردد اليومي",
-    "dailyUsageDesc": "متوسط معدل البتات وعدد الجلسات بمرور الوقت",
+    "dailyUsage": "استخدام عرض التردد",
+    "usageView": "",
+    "usageData": "",
+    "usageAverage": "",
+    "usageByWeek": "",
+    "usageByMonth": "",
+    "sessionsPerDay": "",
+    "sessionsPerWeek": "",
+    "sessionsPerMonth": "",
+    "listPeriod": "",
+    "wholeRange": "",
+    "serverPeak": "",
+    "serverPeaks": "",
+    "chooseServer": "",
     "noData": "لا تتوفر بيانات عرض النطاق الترددي",
     "topPeopleTitle": "",
     "topPeopleCaption": "",
@@ -2831,6 +2854,11 @@
     "allStreams": "",
     "shareOfStreaming": "",
     "bandRange": "",
+    "streamsAtPeak_zero": "",
+    "streamsAtPeak_one": "",
+    "streamsAtPeak_two": "",
+    "streamsAtPeak_few": "",
+    "streamsAtPeak_many": "",
     "streamsAtPeak_other": ""
   },
   "statsUsers": {

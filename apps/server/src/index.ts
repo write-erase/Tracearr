@@ -7,9 +7,7 @@ import helmet from '@fastify/helmet';
 import sensible from '@fastify/sensible';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
-import fastifyStatic from '@fastify/static';
-import { existsSync, readFileSync } from 'node:fs';
-import { gzipSync, createGzip } from 'node:zlib';
+import { existsSync } from 'node:fs';
 import { Redis } from 'ioredis';
 import {
   API_BASE_PATH,
@@ -18,9 +16,11 @@ import {
   SERVER_TYPES,
   WS_EVENTS,
 } from '@tracearr/shared';
-import { createBetterAuthHandler, deriveScheme } from './lib/betterAuthRequest.js';
+import { createBetterAuthHandler } from './lib/betterAuthRequest.js';
 import { getBasePath } from './lib/basePath.js';
+import { registerGzip } from './lib/gzip.js';
 import { registerOriginPolicy, trustProxyFromEnv } from './lib/origins.js';
+import { registerWebApp } from './lib/webApp.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -75,6 +75,7 @@ import { statsRoutes } from './routes/stats/index.js';
 import { settingsRoutes } from './routes/settings.js';
 import { importRoutes } from './routes/import.js';
 import { imageRoutes } from './routes/images.js';
+import { startBasemapDownload, stopBasemapDownload } from './services/basemapDownload.js';
 import { startImageCacheSweepTimer, stopImageCacheSweep } from './services/imageCacheSweep.js';
 import { IMAGE_CACHE_DIR } from './services/imageProxy.js';
 import { migrateImageCache } from './services/imageCacheMigration.js';
@@ -106,8 +107,6 @@ import { initializeEncryption, migrateToken, looksEncrypted } from './utils/cryp
 import { publicApiRateLimitKey } from './utils/publicApiRateLimitKey.js';
 import { registerErrorHandler } from './utils/errors.js';
 import { REQUEST_LOG_REDACT } from './utils/logger.js';
-import { resolveWebAsset } from './utils/webRoot.js';
-import { escapeHtml } from './utils/sanitizeText.js';
 import { geoipService } from './services/geoip.js';
 import { tailscaleService } from './services/tailscale.js';
 import { geoasnService } from './services/geoasn.js';
@@ -255,6 +254,15 @@ import { registeredQueue, shutdownAllJobs } from './jobs/jobSafety.js';
 import { reconcileJobsOnBoot } from './jobs/jobsBoot.js';
 import { DEFAULT_LOCK_DURATION_MS } from './jobs/lockUtils.js';
 import { startConnectionBudget, stopConnectionBudget } from './services/connectionBudget.js';
+import { resumeRestore } from './services/restoreOrchestrator.js';
+import {
+  handleRedisReady,
+  probeRedis,
+  runDatabaseHealthCheck,
+  runStart,
+  startRecoveryLoop,
+  stopRecoveryLoop,
+} from './lib/startSequence.js';
 import { reconcileDeviceMutes } from './services/pushDelivery.js';
 import { initPushRateLimiter } from './services/pushRateLimiter.js';
 import { initializeV2Rules } from './services/automations/v2Integration.js';
@@ -265,7 +273,6 @@ import { cleanupMobileTokens } from './jobs/cleanupMobileTokens.js';
 import { db, checkDatabaseConnection } from './db/client.js';
 import { migrationFolders } from './db/migrationPaths.js';
 import { runMigrationsGuarded } from './db/migrationRunner.js';
-import { pickRecoveryIntervalMs, type InitFailureKind } from './lib/bootRecovery.js';
 import {
   initTimescaleDB,
   getTimescaleStatus,
@@ -295,9 +302,7 @@ import {
   setDbHealthy,
   isRedisHealthy,
   setRedisHealthy,
-  isRestoring,
   getRestoreProgress,
-  setRestoreProgress,
   getLastMigrationError,
   setLastMigrationError,
   setInitStep,
@@ -310,24 +315,12 @@ const SHUTDOWN_GRACE_MS = Number(process.env.SHUTDOWN_GRACE_MS) || 8000;
 // Set by the signal handler; the exit timer runs from the signal, so job
 // shutdown gets what is left of the budget, not a fresh one.
 let shutdownDeadline: number | null = null;
-const RECOVERY_INTERVAL_MS = 10_000;
-// A migration failure is usually deterministic (bad SQL, missing privilege) rather
-// than a transient outage, so retry it more slowly than the plain connectivity probe.
-const MIGRATION_RETRY_INTERVAL_MS = 60_000;
-
-/** Set by buildApp()/initializeServices() failures to steer the recovery loop's cadence. */
-let lastInitFailureKind: InitFailureKind = 'connectivity';
-
-/** No-op callback for suppressing ioredis error events on disposable probe clients. */
-// eslint-disable-next-line @typescript-eslint/no-empty-function
-function noop() {}
 
 // Module-level references for cleanup
 let wsSubscriber: Redis | null = null;
 let pubSubRedis: Redis | null = null;
 let pushReceiptInterval: ReturnType<typeof setInterval> | null = null;
 let mobileTokenCleanupInterval: ReturnType<typeof setInterval> | null = null;
-let recoveryInterval: ReturnType<typeof setInterval> | null = null;
 let dbHealthInterval: ReturnType<typeof setInterval> | null = null;
 let redisCloseHandler: (() => void) | null = null;
 let redisReadyHandler: (() => void) | null = null;
@@ -445,50 +438,9 @@ async function buildApp() {
     keyGenerator: publicApiRateLimitKey,
   });
 
-  // Gzip compression for all responses (global onSend hook).
-  // Disabled by default — most deployments use a reverse proxy (nginx, Caddy, Traefik)
-  // that already handles compression. Enable with GZIP_ENABLED=true for direct-access
-  // setups without a reverse proxy.
-  if (process.env.GZIP_ENABLED === 'true') {
-    app.addHook('onSend', (request, reply, payload, done) => {
-      if (payload == null) return done(null, payload);
-
-      // Skip if already compressed or client doesn't accept gzip
-      const existing = reply.getHeader('Content-Encoding');
-      if (existing && existing !== 'identity') return done(null, payload);
-      const accept = request.headers['accept-encoding'];
-      if (!accept?.includes('gzip')) return done(null, payload);
-
-      // Only compress text-like content types (not images, fonts, etc.)
-      const ct = (reply.getHeader('Content-Type') || 'application/json') as string;
-      if (!/text\/(?!event-stream)|json|xml|javascript|css/i.test(ct)) return done(null, payload);
-
-      // Streams (from reply.sendFile — JS, CSS, SVG, etc.)
-      if (
-        typeof payload === 'object' &&
-        typeof (payload as NodeJS.ReadableStream).pipe === 'function'
-      ) {
-        reply.header('Content-Encoding', 'gzip');
-        reply.header('Vary', 'Accept-Encoding');
-        reply.removeHeader('Content-Length');
-        const gz = createGzip();
-        (payload as NodeJS.ReadableStream).pipe(gz);
-        return done(null, gz);
-      }
-
-      // Strings and buffers (API JSON, SPA HTML)
-      if (typeof payload === 'string' || Buffer.isBuffer(payload)) {
-        const size = typeof payload === 'string' ? Buffer.byteLength(payload) : payload.length;
-        if (size < 1024) return done(null, payload);
-        reply.header('Content-Encoding', 'gzip');
-        reply.header('Vary', 'Accept-Encoding');
-        reply.removeHeader('Content-Length');
-        return done(null, gzipSync(typeof payload === 'string' ? Buffer.from(payload) : payload));
-      }
-
-      return done(null, payload);
-    });
-  }
+  // Disabled by default: the web app's files come compressed from the build, and most reverse
+  // proxies can compress the rest. GZIP_ENABLED=true covers setups without one.
+  if (process.env.GZIP_ENABLED === 'true') registerGzip(app);
 
   // Utility plugins
   await app.register(sensible);
@@ -612,72 +564,7 @@ async function buildApp() {
 
   // Serve static frontend in production
   if (serveSpa) {
-    // Read index.html once at startup for <base> tag injection
-    const indexHtmlPath = resolve(webDistPath, 'index.html');
-    const cachedIndexHtml = readFileSync(indexHtmlPath, 'utf-8');
-
-    // Register @fastify/static for reply.sendFile() without auto-serving routes.
-    // We handle all routing ourselves to inject <base> into index.html responses.
-    await app.register(fastifyStatic, {
-      root: webDistPath,
-      prefix: '/',
-      serve: false,
-    });
-
-    // All non-API requests: serve static assets or SPA fallback with <base> tag
-    app.setNotFoundHandler(async (request, reply) => {
-      if (request.url.startsWith('/api/') || request.url === '/health') {
-        return reply.code(404).send({ error: 'Not Found' });
-      }
-
-      // Redirect to basePath if original URL isn't under it (e.g. "/" → "/tracearr/")
-      if (BASE_PATH) {
-        const originalUrl = request.originalUrl;
-        if (!originalUrl.startsWith(`${BASE_PATH}/`) && originalUrl !== BASE_PATH) {
-          return reply.redirect(`${BASE_PATH}/`);
-        }
-      }
-
-      // request.url is already stripped by rewriteUrl
-      const urlPath = request.url.split('?')[0]!;
-
-      // Serve static files (paths with a file extension). resolveWebAsset
-      // returns null for anything escaping the web root, so a crafted path
-      // falls through to the SPA response instead of stat-ing the filesystem.
-      if (urlPath !== '/' && /\.\w+$/.test(urlPath)) {
-        const assetPath = resolveWebAsset(webDistPath, urlPath);
-        if (assetPath && existsSync(resolve(webDistPath, assetPath))) {
-          // Vite content-hashes /assets/ filenames, so they are immutable;
-          // basemap glyphs and sprites are stable vendored files.
-          if (assetPath.startsWith('assets/')) {
-            reply.header('Cache-Control', 'public, max-age=31536000, immutable');
-          } else if (assetPath.startsWith('basemaps/')) {
-            reply.header('Cache-Control', 'public, max-age=604800');
-          }
-          return reply.sendFile(assetPath);
-        }
-        // A hashed chunk that no longer exists after an upgrade must 404; the HTML
-        // fallback would resolve as a module and break the import with a parse error.
-        if (assetPath?.startsWith('assets/')) {
-          return reply.code(404).send();
-        }
-      }
-
-      // SPA fallback — always inject <base> tag so relative asset paths (./assets/...)
-      // resolve correctly on nested routes like /library/watch
-      const baseHref = BASE_PATH ? `${BASE_PATH}/` : '/';
-      // Link preview crawlers need og:image as an absolute URL.
-      const ogImage = escapeHtml(
-        `${deriveScheme(request)}://${request.host}${baseHref}images/og_image.png`
-      );
-      const html = cachedIndexHtml.replace(
-        '<head>',
-        `<head>\n    <base href="${baseHref}">\n    <meta property="og:image" content="${ogImage}" />`
-      );
-      reply.header('Cache-Control', 'no-cache');
-      return reply.type('text/html').send(html);
-    });
-
+    await registerWebApp(app, { root: webDistPath, basePath: BASE_PATH });
     app.log.info('Static file serving enabled for production');
   }
 
@@ -690,9 +577,7 @@ async function buildApp() {
 
   // Cleanup hook — handles both maintenance and ready mode resources
   app.addHook('onClose', async () => {
-    if (recoveryInterval) {
-      clearInterval(recoveryInterval);
-    }
+    stopRecoveryLoop();
     if (dbHealthInterval) {
       clearInterval(dbHealthInterval);
     }
@@ -703,6 +588,7 @@ async function buildApp() {
       clearInterval(mobileTokenCleanupInterval);
     }
     stopImageCacheSweep();
+    await stopBasemapDownload();
     await closeAuth();
     if (pubSubRedis) await pubSubRedis.quit();
     if (wsSubscriber) await wsSubscriber.quit();
@@ -725,26 +611,7 @@ async function buildApp() {
 
   // Probe DB and Redis to decide if we can initialize services now
   const dbOk = await checkDatabaseConnection();
-  let redisOk: boolean;
-  try {
-    // Temporarily connect to test reachability
-    const testRedis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-      connectTimeout: 5000,
-      maxRetriesPerRequest: 1,
-      lazyConnect: true,
-      retryStrategy: () => null, // Don't retry for the probe
-    });
-    testRedis.on('error', noop); // Suppress — failure is handled via catch
-    try {
-      await testRedis.connect();
-      const pong = await testRedis.ping();
-      redisOk = pong === 'PONG';
-    } finally {
-      testRedis.disconnect();
-    }
-  } catch {
-    redisOk = false;
-  }
+  const redisOk = await probeRedis();
 
   setDbHealthy(dbOk);
   setRedisHealthy(redisOk);
@@ -756,7 +623,6 @@ async function buildApp() {
   // migration must never look like a dead container, or orchestrators with
   // tight start periods kill it mid-DDL.
   if (!dbOk || !redisOk) {
-    lastInitFailureKind = 'connectivity';
     app.log.warn(
       { db: dbOk, redis: redisOk },
       'Server starting in MAINTENANCE mode — database or Redis unavailable'
@@ -776,6 +642,11 @@ async function initializeServices(app: FastifyInstance) {
 
   // Connect the lazy Redis client
   await connectRedis(app);
+
+  // A restore that was cut off is settled first: what is live may be about to change, and an
+  // empty database next to a leftover restore must not be migrated into a new install
+  setInitStep('migrations');
+  await resumeRestore(app.log);
 
   // Update TimescaleDB extensions before migrations: must happen before any
   // query touches timescaledb objects, otherwise the old version gets locked in.
@@ -981,6 +852,9 @@ async function initializeServices(app: FastifyInstance) {
   } catch (err) {
     app.log.warn({ err }, "Failed to seed what's-new last-seen version");
   }
+
+  // Before anyone can sign up: whether there is an owner tells an update from a new install
+  await startBasemapDownload();
 
   // Wrapped the same way: a failed seed leaves the setting null and the first sync normalizes.
   try {
@@ -1293,23 +1167,7 @@ async function initializeServices(app: FastifyInstance) {
       setServerMode('maintenance');
     }
   };
-  redisReadyHandler = () => {
-    setRedisHealthy(true);
-    void (async () => {
-      if (isServicesInitialized() && isMaintenance()) {
-        // Redis is back — verify DB is also reachable before going ready
-        const dbOk = await checkDatabaseConnection();
-        if (dbOk) {
-          app.log.info('Redis reconnected and database is reachable — returning to READY mode');
-          setServerMode('ready');
-        } else {
-          app.log.warn(
-            'Redis reconnected but database is still unreachable — staying in MAINTENANCE mode'
-          );
-        }
-      }
-    })();
-  };
+  redisReadyHandler = () => void handleRedisReady(app.log);
   app.redis.on('close', redisCloseHandler);
   app.redis.on('ready', redisReadyHandler);
 
@@ -1317,29 +1175,17 @@ async function initializeServices(app: FastifyInstance) {
   // Unlike Redis (which emits connection events), pg-pool doesn't notify on
   // connection loss, so we poll instead.
   dbHealthInterval = setInterval(() => {
-    void (async () => {
-      if (!isServicesInitialized()) return;
-
-      const dbOk = await checkDatabaseConnection();
-      setDbHealthy(dbOk);
-
-      if (dbOk) {
+    void runDatabaseHealthCheck(app.log, {
+      found: async () => {
         await refreshTimescaleCache();
         retryDegradedCompressionPolicy().catch((err: unknown) => {
           app.log.warn({ err }, 'Failed to retry degraded compression policy');
         });
-      } else {
+      },
+      lost: () => {
         cachedTimescale = null;
-      }
-
-      if (!dbOk && !isMaintenance()) {
-        app.log.warn('Database connection lost — entering MAINTENANCE mode');
-        setServerMode('maintenance');
-      } else if (dbOk && isMaintenance() && isRedisHealthy()) {
-        app.log.info('Database reconnected and Redis is ready — returning to READY mode');
-        setServerMode('ready');
-      }
-    })();
+      },
+    });
   }, DB_HEALTH_CHECK_MS);
   registerService('db-health-check', {
     name: 'DB Health Check',
@@ -1631,92 +1477,6 @@ async function initializePostListen(app: FastifyInstance) {
 }
 
 // ============================================================================
-// Recovery loop — probes DB/Redis and transitions out of maintenance mode
-// ============================================================================
-
-function startRecoveryLoop(app: FastifyInstance, intervalMs: number = RECOVERY_INTERVAL_MS) {
-  if (recoveryInterval) {
-    clearInterval(recoveryInterval);
-    recoveryInterval = null;
-  }
-  let tickInFlight = false;
-  recoveryInterval = setInterval(() => {
-    void (async () => {
-      // A probe against a hung-but-connected Postgres can outlive the
-      // interval; without this guard two ticks could both reach
-      // initializeServices and double-start every queue worker
-      if (tickInFlight) return;
-      tickInFlight = true;
-      try {
-        await runRecoveryTick();
-      } finally {
-        tickInFlight = false;
-      }
-    })();
-  }, intervalMs);
-
-  async function runRecoveryTick(): Promise<void> {
-    {
-      if (isRestoring()) {
-        app.log.info('Recovery check skipped — restore in progress');
-        return;
-      }
-
-      app.log.info('Recovery check: probing database and Redis...');
-
-      const dbOk = await checkDatabaseConnection();
-      setDbHealthy(dbOk);
-      let redisOk: boolean;
-      try {
-        const testRedis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
-          connectTimeout: 5000,
-          maxRetriesPerRequest: 1,
-          lazyConnect: true,
-          retryStrategy: () => null,
-        });
-        testRedis.on('error', noop); // Suppress — failure is handled via catch
-        try {
-          await testRedis.connect();
-          const pong = await testRedis.ping();
-          redisOk = pong === 'PONG';
-        } finally {
-          testRedis.disconnect();
-        }
-      } catch {
-        redisOk = false;
-      }
-      setRedisHealthy(redisOk);
-
-      if (dbOk && redisOk) {
-        if (recoveryInterval) {
-          clearInterval(recoveryInterval);
-          recoveryInterval = null;
-        }
-        app.log.info('Database and Redis are now available — initializing services...');
-
-        try {
-          await initializeServices(app);
-          await initializePostListen(app);
-          setRestoreProgress(null);
-          app.log.info('Server transitioned to READY mode');
-        } catch (err) {
-          // Connectivity just succeeded above, so this is a migration/init failure -
-          // back off to the slower cadence rather than hammering it every 10s.
-          app.log.error({ err }, 'Failed to initialize after recovery — restarting recovery loop');
-          lastInitFailureKind = 'migration';
-          setLastMigrationError('migration or startup initialization failed - see server logs');
-          setInitStep(null);
-          setServerMode('maintenance');
-          startRecoveryLoop(app, MIGRATION_RETRY_INTERVAL_MS);
-        }
-      } else {
-        app.log.info(`Recovery check: services still unavailable (db:${dbOk}, redis:${redisOk})`);
-      }
-    }
-  }
-}
-
-// ============================================================================
 // Server entrypoint
 // ============================================================================
 
@@ -1735,6 +1495,10 @@ async function start() {
     await probeOidcAtStartup();
 
     const app = await buildApp();
+    const steps = {
+      initializeServices: () => initializeServices(app),
+      initializePostListen: () => initializePostListen(app),
+    };
 
     // Handle graceful shutdown - use process.once to prevent handler stacking in test/restart scenarios
     const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
@@ -1762,6 +1526,7 @@ async function start() {
         stopPauseWakes();
         stopPlayWakes();
         stopPluginUpdateChecker();
+        void stopBasemapDownload();
         void sseManager
           .stop()
           .then(() => stopLeaderLease())
@@ -1804,7 +1569,7 @@ async function start() {
         // Reset so recovery loop can re-run initializeServices + initializePostListen
         setServicesInitialized(false);
 
-        startRecoveryLoop(app);
+        startRecoveryLoop(app.log, steps);
       }
     });
 
@@ -1815,36 +1580,10 @@ async function start() {
     }
 
     if (isDbHealthy() && isRedisHealthy()) {
-      try {
-        await initializeServices(app);
-        await initializePostListen(app);
-        app.log.info('Server transitioned to READY mode');
-      } catch (err) {
-        // Connectivity was fine - a migration or other init failure, which is
-        // usually deterministic. Stay in maintenance (API 503s, /health and
-        // the SPA maintenance page stay reachable) and retry on an interval
-        // instead of exiting: exiting would restart the container into the
-        // exact same failure, forever.
-        lastInitFailureKind = 'migration';
-        setLastMigrationError('migration or startup initialization failed - see server logs');
-        setInitStep(null);
-        setServerMode('maintenance');
-        app.log.error(
-          { err },
-          'Failed to initialize services after listen - staying in MAINTENANCE mode; will retry automatically'
-        );
-        startRecoveryLoop(app, MIGRATION_RETRY_INTERVAL_MS);
-      }
+      await runStart(app.log, steps);
     } else {
       app.log.warn('Waiting for database and Redis to become available...');
-      startRecoveryLoop(
-        app,
-        pickRecoveryIntervalMs(
-          lastInitFailureKind,
-          RECOVERY_INTERVAL_MS,
-          MIGRATION_RETRY_INTERVAL_MS
-        )
-      );
+      startRecoveryLoop(app.log, steps);
     }
   } catch (err) {
     console.error('Failed to start server:', err);

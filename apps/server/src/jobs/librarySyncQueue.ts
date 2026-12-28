@@ -35,6 +35,7 @@ import {
   enqueueLibraryHistoryTrimIfNeeded,
   enqueueMaintenanceJob,
   maybeEnqueueMaintenanceJob,
+  snapshotNormalizationIsDue,
 } from './maintenanceQueue.js';
 import {
   WORKER_DEFAULTS,
@@ -307,7 +308,9 @@ export function startLibrarySyncWorker(): void {
       // only fires when the sync actually touched an item.
       // itemsRemoved also catches a full-tombstone scan and orphan-cleanup deletes (itemsProcessed stays 0 for both).
       // A resumed run carries no results for the libraries its earlier attempt changed.
-      const hadChanges = resumed || results.some((r) => r.itemsProcessed > 0 || r.itemsRemoved > 0);
+      const hadChanges =
+        resumed ||
+        results.some((r) => r.itemsProcessed > 0 || r.itemsRemoved > 0 || r.rowCountChanged);
       if (hadChanges) {
         await invalidateLibraryCaches(serverId);
       }
@@ -521,6 +524,7 @@ async function maybeTriggerSnapshotNormalization(): Promise<void> {
     normalizationConfirmed = true;
     return;
   }
+  if (!(await snapshotNormalizationIsDue())) return;
   const enqueued = await maybeEnqueueMaintenanceJob('normalize_library_snapshots', 'system');
   if (enqueued) {
     console.log('[LibrarySync] Snapshot normalization job queued');
@@ -585,10 +589,12 @@ async function checkAndTriggerSnapshotBackfill(): Promise<void> {
     if (behind || isStale) {
       // A pending normalization includes a full backfill; running the plain
       // backfill first would fill the gap with rows normalization is about
-      // to drop and regenerate anyway
+      // to drop and regenerate anyway. One that waits a day for its next try
+      // does not keep a new server from its history
       if (
         (await getSetting('mediaVersionsBackfilledAt')) !== null &&
-        (await getSetting('snapshotsNormalizedAt')) === null
+        (await getSetting('snapshotsNormalizedAt')) === null &&
+        (await snapshotNormalizationIsDue())
       ) {
         console.log(
           '[LibrarySync] Snapshot backfill needed but normalization is pending; deferring to it'
@@ -811,27 +817,15 @@ export async function hasPendingLibrarySync(serverId: string): Promise<boolean> 
   );
 }
 
-/**
- * Enqueue a targeted sync triggered by a real-time library event (Plex SSE or
- * the Jellyfin/Emby plugin SSE). Uses triggeredBy 'scheduled' so the incremental
- * path stays eligible - unlike a manual sync, an event doesn't warrant forcing
- * a full scan every time.
- */
-export async function enqueueLibrarySyncFromEvent(serverId: string): Promise<void> {
-  if (!librarySyncQueue) return;
-  await enqueueLibrarySync(serverId, 'event');
-}
-
-// A holder in one of these has not started, so it reads a change made now when it runs
 const QUEUED_STATES = new Set<string | undefined>(['waiting', 'delayed', 'prioritized']);
 
 /**
- * A sync for a library change a server reported on its own socket (tofa, Silo), after the
- * delay, so the changes of one scan ride on one job. A refused add means another sync holds the
- * server. One still waiting reads the change when it runs. One running may already have read
- * past it, so the change is marked for that run's end, which queues one more; and when the
- * holder is no longer running, by the time the mark is set, nothing is left to read it, so it
- * is read at once.
+ * A sync for a library change a server reported live, after the delay, so the changes of one scan
+ * ride on one job. A refused add means another sync holds the server. One that has not started
+ * reads the change when it runs. One that has, including one waiting to retry the libraries it
+ * could not finish, may already be past it, so the change is marked for that run's end, which
+ * queues one more; and when the holder is gone by the time the mark is set, nothing is left to
+ * read it, so it is read at once.
  */
 export async function enqueueLibrarySyncForChange(serverId: string, delay: number): Promise<void> {
   const queue = librarySyncQueue;
@@ -839,15 +833,17 @@ export async function enqueueLibrarySyncForChange(serverId: string, delay: numbe
   const { jobId, accepted } = await addSync(queue, serverId, 'event', { delay });
   if (accepted) return;
 
-  const holderState = async () => (await queue.getJob(jobId))?.getState();
-  if (QUEUED_STATES.has(await holderState())) return;
+  const holder = await queue.getJob(jobId);
+  const holderIsQueued = QUEUED_STATES.has(await holder?.getState());
+  if (holderIsQueued && !holder?.data.completedLibraryIds?.length) return;
   await redisClient.set(
     REDIS_KEYS.LIBRARY_SYNC_CHANGED_DURING_RUN(serverId),
     String(delay),
     'EX',
     SYNC_STATE_TTL
   );
-  if ((await holderState()) !== 'active') await syncChangesMissedByRun(serverId);
+  const stateNow = await (await queue.getJob(jobId))?.getState();
+  if (stateNow !== 'active' && !QUEUED_STATES.has(stateNow)) await syncChangesMissedByRun(serverId);
 }
 
 /** Queues the one sync owed for changes that arrived while a sync of the server ran. */

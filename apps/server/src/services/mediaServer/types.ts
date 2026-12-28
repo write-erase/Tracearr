@@ -573,7 +573,15 @@ export type ServerRequests =
     }
   | { requestsOn: false; version: string | null };
 
-/** The server no longer holds every change since the cursor, so only a full scan is complete */
+/**
+ * The levels a library's rows sit on, parents first: movies, shows or artists; seasons or
+ * albums; episodes or tracks.
+ */
+export const LIBRARY_LEVELS = ['items', 'containers', 'leaves'] as const;
+export type LibraryLevel = (typeof LIBRARY_LEVELS)[number];
+export type LibraryCounts = Record<LibraryLevel, number>;
+
+/** Only a full scan can bring the library up to date, for the reason in the message */
 export class FullSyncRequiredError extends Error {}
 
 /** Past this fraction of a library changed, a full scan replaces the incremental sync */
@@ -667,7 +675,9 @@ export interface IMediaServerClient {
    *
    * @param libraryId - The library identifier
    * @param options - Pagination options; libraryType lets the client narrow the
-   *   listing to the item types that library holds
+   *   listing to the item types that library holds. countOnly asks for totalCount alone: it is
+   *   right, but items may be empty whatever the library holds and rawCount says nothing. A
+   *   client with no cheaper way to count ignores it and answers as it does without.
    * @returns Promise with items array and total count for pagination. rawCount, when
    *   present, is the page's item count before any client-side filtering (e.g. extras) -
    *   callers should use it instead of items.length to decide whether pagination is
@@ -680,6 +690,7 @@ export interface IMediaServerClient {
       offset?: number;
       limit?: number;
       libraryType?: string;
+      countOnly?: boolean;
     }
   ): Promise<{ items: MediaLibraryItem[]; totalCount: number; rawCount?: number }>;
 
@@ -694,6 +705,29 @@ export interface IMediaServerClient {
     ratingKeys: string[],
     library: { id: string; type: string }
   ): Promise<Set<string>>;
+
+  /**
+   * How many items the library holds at each level, or how many of them changed since the
+   * cursor, without downloading any. A sync of a server that answers compares these with its
+   * own rows and reads only what differs. NOT_NEEDED from a server whose changes and removals
+   * the sync finds another way, and for a cursor the server cannot count by.
+   */
+  countLibrary(
+    library: { id: string; type: string },
+    since?: SyncCursor
+  ): Promise<LibraryCounts | NotNeeded>;
+
+  /**
+   * The rating key of every item countLibrary counts at the level.
+   * @throws when the server stops short of a total it states
+   */
+  listRatingKeys(
+    library: { id: string; type: string },
+    level: LibraryLevel
+  ): Promise<Set<string> | NotNeeded>;
+
+  /** The items with these rating keys as a library listing returns them; a key the server no longer has is left out. */
+  getItemsByRatingKey(ratingKeys: string[]): Promise<MediaLibraryItem[] | NotNeeded>;
 
   /**
    * Get all leaf items (episodes) from a library with pagination support

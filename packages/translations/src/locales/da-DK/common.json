@@ -56,7 +56,8 @@
     "connected": "Forbundet",
     "saving": "Gemmer...",
     "dismissing": "Afviser...",
-    "acknowledging": "Anerkender..."
+    "acknowledging": "Anerkender...",
+    "unreachable": ""
   },
   "playback": {
     "playing": "Afspiller",
@@ -179,7 +180,9 @@
     "selectRow": "Vælg række",
     "pageOf": "",
     "pagination": "",
-    "goToPage": ""
+    "goToPage": "",
+    "sortedAscending": "",
+    "sortedDescending": ""
   },
   "filters": {
     "clearAll": "",
@@ -225,7 +228,7 @@
     "user_one": "{{count}} bruger",
     "user_other": "{{count}} brugere",
     "session_one": "",
-    "session_other": "{{count}} sessioner",
+    "session_other": "{{count, number}} sessioner",
     "download_one": "",
     "download_other": "",
     "stream_one": "",
@@ -278,6 +281,7 @@
     "noSessionsFound": "Ingen sessioner fundet",
     "noUserData": "Ingen tilgængelige brugerdata",
     "noPlayData": "",
+    "nothingPlayedInRange": "",
     "noLocationData": ""
   },
   "confirmations": {

@@ -136,7 +136,7 @@ Add `-y` to either command to skip the confirmation prompt. If you used both int
 
 ```bash
 docker logs tracearr          # Application logs
-docker logs tracearr-postgres # Database logs
+docker logs tracearr-db       # Database logs
 docker logs tracearr-redis    # Cache logs
 ```
 
@@ -191,7 +191,7 @@ cp .env.example .env
 # Run migrations
 pnpm --filter @tracearr/server db:migrate
 
-# Build the stream map basemap (about 550 MB, once)
+# Download the stream map basemap (182 MB, once)
 pnpm basemap
 
 # Start dev servers

@@ -56,7 +56,8 @@
     "connected": "接続しました",
     "saving": "保存中...",
     "dismissing": "却下中...",
-    "acknowledging": "承認中..."
+    "acknowledging": "承認中...",
+    "unreachable": ""
   },
   "playback": {
     "playing": "再生中",
@@ -179,7 +180,9 @@
     "selectRow": "行を選択",
     "pageOf": "",
     "pagination": "",
-    "goToPage": ""
+    "goToPage": "",
+    "sortedAscending": "",
+    "sortedDescending": ""
   },
   "filters": {
     "clearAll": "",
@@ -223,7 +226,7 @@
   },
   "count": {
     "user_other": "{{count}} ユーザー",
-    "session_other": "{{count}} セッション",
+    "session_other": "{{count, number}} セッション",
     "download_other": "",
     "stream_other": "",
     "server_other": "{{count}} サーバー",
@@ -258,6 +261,7 @@
     "noSessionsFound": "セッションが見つかりません",
     "noUserData": "利用可能なユーザーデータがありません",
     "noPlayData": "",
+    "nothingPlayedInRange": "",
     "noLocationData": ""
   },
   "confirmations": {

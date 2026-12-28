@@ -77,6 +77,7 @@ vi.mock('../maintenanceQueue.js', () => ({
   enqueueLibraryHistoryTrimIfNeeded: vi.fn().mockResolvedValue(false),
   enqueueMaintenanceJob: vi.fn().mockResolvedValue(undefined),
   maybeEnqueueMaintenanceJob: vi.fn().mockResolvedValue(null),
+  snapshotNormalizationIsDue: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock('../imagePrecacheQueue.js', () => ({
@@ -151,7 +152,6 @@ import { resolvePrecachePass } from '../precachePassPolicy.js';
 import {
   initLibrarySyncQueue,
   enqueueLibrarySync,
-  enqueueLibrarySyncFromEvent,
   getAllActiveLibrarySyncs,
   getLibrarySyncStatus,
   hasPendingLibrarySync,
@@ -264,7 +264,7 @@ describe('enqueueLibrarySync', () => {
       .mockResolvedValueOnce({ id: 'someone-else' })
       .mockResolvedValueOnce({ id: 'someone-else' });
 
-    await expect(enqueueLibrarySyncFromEvent('srv-1')).resolves.toBeUndefined();
+    await expect(enqueueLibrarySync('srv-1', 'event')).resolves.toBe('someone-else');
     await expect(enqueueLibrarySync('srv-1', 'boot')).resolves.toBe('someone-else');
 
     expect(mockQueueAdd).toHaveBeenNthCalledWith(
@@ -756,6 +756,11 @@ describe('library sync worker - cache invalidation gating', () => {
     expect(mockRedisScan).toHaveBeenCalled();
   });
 
+  it('invalidates the cache when a removal event took rows out before the sync', async () => {
+    await runSyncJob([fakeSyncResult({ itemsProcessed: 0, rowCountChanged: true })]);
+    expect(mockRedisScan).toHaveBeenCalled();
+  });
+
   it('invalidates the cache when orphan cleanup removed items (surfaced as a synthetic result)', async () => {
     await runSyncJob([
       fakeSyncResult({ itemsProcessed: 0, itemsRemoved: 0 }),
@@ -1232,5 +1237,30 @@ describe('library sync worker - snapshot backfill once snapshots are normalized'
       'backfill_library_snapshots',
       'backfill_library_snapshots',
     ]);
+  });
+
+  it('fills the history of a new server while the normalization waits for its next day', async () => {
+    settingsStore.set('snapshotsNormalizedAt', null);
+    settingsStore.set('mediaVersionsBackfilledAt', '2098-12-31T00:00:00.000Z');
+    // A test before this one saw the normalization done, which this module remembers
+    vi.resetModules();
+    const queue = await import('../librarySyncQueue.js');
+    queue.initLibrarySyncQueue('redis://localhost:6379');
+    queue.startLibrarySyncWorker();
+    const maintenance = await import('../maintenanceQueue.js');
+    const queued = () => [
+      ...vi.mocked(maintenance.maybeEnqueueMaintenanceJob).mock.calls.map(([type]) => type),
+      ...vi.mocked(maintenance.enqueueMaintenanceJob).mock.calls.map(([type]) => type),
+    ];
+
+    vi.mocked(maintenance.snapshotNormalizationIsDue).mockResolvedValue(true);
+    await completeSync('job-1');
+    expect(new Set(queued())).toEqual(new Set(['normalize_library_snapshots']));
+
+    vi.mocked(maintenance.maybeEnqueueMaintenanceJob).mockClear();
+    vi.mocked(maintenance.snapshotNormalizationIsDue).mockResolvedValue(false);
+    vi.setSystemTime(new Date('2099-01-01T02:00:00Z'));
+    await completeSync('job-2');
+    expect(queued()).toEqual(['backfill_library_snapshots']);
   });
 });

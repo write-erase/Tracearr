@@ -10,7 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ActiveSession, EngineAutomation } from '@tracearr/shared';
+import type { ActiveSession, EngineAutomation, ServerDownReason } from '@tracearr/shared';
 import type { CacheService, PubSubService } from '../../../services/cache.js';
 import type * as ProducersModule from '../../../services/automations/events/producers.js';
 import type * as MediaServerModule from '../../../services/mediaServer/index.js';
@@ -77,6 +77,8 @@ vi.mock('../../../services/serviceTracker.js', () => ({
 }));
 
 vi.mock('../../../services/sseManager.js', () => ({ sseManager: mockSseManager }));
+
+vi.mock('../../../services/leaderLease.js', () => ({ isLeader: () => true }));
 
 const mockEnqueueNotification = vi.fn();
 vi.mock('../../notificationQueue.js', () => ({
@@ -146,6 +148,7 @@ import {
   startPoller,
   stopPoller,
   triggerPoll,
+  triggerServerPoll,
 } from '../processor.js';
 import { initializeSSEProcessor, startSSEProcessor, stopSSEProcessor } from '../../sseProcessor.js';
 import {
@@ -295,7 +298,11 @@ const activeSessionB = {
 
 mockDbSelect.mockImplementation((_cols?: unknown) => ({
   from: (table: unknown) => {
-    if (table === servers) return Promise.resolve(serverRows);
+    if (table === servers) {
+      return Object.assign(Promise.resolve(serverRows), {
+        where: () => Object.assign(Promise.resolve(serverRows), { limit: async () => serverRows }),
+      });
+    }
     if (table === serverUsers) {
       return { innerJoin: () => ({ where: () => Promise.resolve(serverUsersRows) }) };
     }
@@ -306,15 +313,26 @@ mockDbSelect.mockImplementation((_cols?: unknown) => ({
   },
 }));
 
+const tokenRejected = () =>
+  new HttpClientError({
+    service: 'plex',
+    statusCode: 401,
+    statusText: 'Unauthorized',
+    url: 'http://plex.local:32400/status/sessions',
+  });
+
 function createCacheService() {
   let health: boolean | null = null;
+  let downReason: ServerDownReason | null = null;
   let failCount = 0;
   return {
     getAllActiveSessions: vi.fn().mockResolvedValue([activeSessionA, activeSessionB]),
     getServerHealth: vi.fn(async (_id: string) => health),
-    setServerHealth: vi.fn(async (_id: string, value: boolean) => {
+    getServerDownReason: vi.fn(async (_id: string) => downReason),
+    setServerHealth: vi.fn(async (_id: string, value: boolean, reason?: ServerDownReason) => {
       const previous = health;
       health = value;
+      downReason = reason ?? null;
       return previous;
     }),
     resetServerFailCount: vi.fn(async () => {
@@ -373,6 +391,12 @@ function createPubSubService() {
 }
 
 let cacheService: ReturnType<typeof createCacheService>;
+
+/** A server whose last read failed is polled beside the tick, which does not wait for it. */
+async function pollAndSettle(): Promise<void> {
+  await triggerPoll();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 describe('per-session error isolation in processServerSessions', () => {
   beforeEach(() => {
@@ -438,9 +462,9 @@ describe('per-session error isolation in processServerSessions', () => {
       })
     );
 
-    await triggerPoll();
-    await triggerPoll();
-    await triggerPoll();
+    await pollAndSettle();
+    await pollAndSettle();
+    await pollAndSettle();
 
     expect(cacheService.setServerHealth).toHaveBeenCalledWith('server-1', false, undefined);
   });
@@ -449,20 +473,13 @@ describe('per-session error isolation in processServerSessions', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockCreateMediaServerClient.mockReturnValue(
       fakePlexClient({
-        getSessions: vi.fn().mockRejectedValue(
-          new HttpClientError({
-            service: 'plex',
-            statusCode: 401,
-            statusText: 'Unauthorized',
-            url: 'http://plex.local:32400/status/sessions',
-          })
-        ),
+        getSessions: vi.fn().mockRejectedValue(tokenRejected()),
       })
     );
 
-    await triggerPoll();
-    await triggerPoll();
-    await triggerPoll();
+    await pollAndSettle();
+    await pollAndSettle();
+    await pollAndSettle();
 
     expect(cacheService.setServerHealth).toHaveBeenCalledWith('server-1', false, 'unauthorized');
     expect(mockDispatchServerHealth).toHaveBeenCalledWith(
@@ -482,9 +499,9 @@ describe('per-session error isolation in processServerSessions', () => {
       })
     );
 
-    await triggerPoll();
-    await triggerPoll();
-    await triggerPoll();
+    await pollAndSettle();
+    await pollAndSettle();
+    await pollAndSettle();
 
     expect(dispatchedOfType('server.down')).toEqual([
       {
@@ -505,16 +522,16 @@ describe('per-session error isolation in processServerSessions', () => {
         getSessions: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')),
       })
     );
-    await triggerPoll();
-    await triggerPoll();
-    await triggerPoll();
+    await pollAndSettle();
+    await pollAndSettle();
+    await pollAndSettle();
 
     mockCreateMediaServerClient.mockReturnValue(
       fakePlexClient({
         getSessions: vi.fn().mockResolvedValue([]),
       })
     );
-    await triggerPoll();
+    await pollAndSettle();
 
     expect(dispatchedOfType('server.up')).toHaveLength(1);
   });
@@ -526,9 +543,9 @@ describe('per-session error isolation in processServerSessions', () => {
       })
     );
 
-    await triggerPoll();
-    await triggerPoll();
-    await triggerPoll();
+    await pollAndSettle();
+    await pollAndSettle();
+    await pollAndSettle();
 
     expect(dispatchedOfType('server.down')).toEqual([]);
   });
@@ -747,5 +764,89 @@ describe('server health across the poller and the live connection', () => {
 
     expect(healthEvents('server.down')).toBe(1);
     expect(await cacheService.getServerHealth('server-1')).toBe(true);
+  });
+
+  describe('with the live connection open', () => {
+    const getSessions = vi.fn<() => Promise<MediaSession[]>>();
+    const reconcile = async (times = 1) => {
+      for (let i = 0; i < times; i++) {
+        mockSseManager.emit('reconciliation:needed');
+        await vi.advanceTimersByTimeAsync(30_000);
+      }
+    };
+    const playEvent = async () => {
+      mockSseManager.emit('plex:session:playing', {
+        serverId: 'server-1',
+        notification: {
+          sessionKey: 'session-new',
+          ratingKey: 'rk-new',
+          key: '/library/metadata/1',
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      cacheService.getPendingSession.mockResolvedValue(null as never);
+      mockCreateMediaServerClient.mockReturnValue(fakePlexClient({ getSessions }));
+    });
+
+    it('sends one down after three refused tokens in a row, and one up once the token works', async () => {
+      getSessions.mockRejectedValue(tokenRejected());
+
+      await reconcile(2);
+      expect(healthEvents('server.down')).toBe(0);
+      await reconcile(3);
+
+      expect(healthEvents('server.down')).toBe(1);
+      expect(mockDispatchServerHealth).toHaveBeenCalledWith(
+        'server.down',
+        expect.objectContaining({ id: 'server-1' }),
+        expect.any(Date),
+        'unauthorized'
+      );
+
+      getSessions.mockResolvedValue([]);
+      await reconcile(2);
+
+      expect(healthEvents('server.up')).toBe(1);
+      expect(await cacheService.getServerHealth('server-1')).toBe(true);
+    });
+
+    it('starts the count over when the token works in between', async () => {
+      getSessions.mockRejectedValue(tokenRejected());
+      await reconcile(2);
+      getSessions.mockResolvedValueOnce([]);
+      await reconcile(3);
+
+      expect(healthEvents('server.down')).toBe(0);
+    });
+
+    it('stays up through checks that time out, since the connection shows the server is there', async () => {
+      getSessions.mockRejectedValue(new Error('The operation was aborted due to timeout'));
+
+      await reconcile(5);
+
+      expect(healthEvents('server.down')).toBe(0);
+    });
+
+    it('asks for no session details while the token is refused, and again once it works', async () => {
+      getSessions.mockRejectedValue(tokenRejected());
+      await reconcile(3);
+      getSessions.mockClear();
+
+      await playEvent();
+      await triggerServerPoll('server-1');
+      expect(getSessions).not.toHaveBeenCalled();
+
+      getSessions.mockResolvedValue([]);
+      await reconcile();
+      getSessions.mockClear();
+
+      await playEvent();
+      await triggerServerPoll('server-1');
+      expect(getSessions).toHaveBeenCalledTimes(2);
+    });
   });
 });

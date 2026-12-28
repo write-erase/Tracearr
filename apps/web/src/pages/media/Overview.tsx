@@ -36,7 +36,7 @@ import { ServerBadge } from '@/components/server';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { LibraryStatsSkeleton } from '@/components/ui/skeleton';
-import { StatCard, formatNumber } from '@/components/ui/stat-card';
+import { StatCard } from '@/components/ui/stat-card';
 import type { TimeRangeValue } from '@/components/ui/time-range-picker';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -50,7 +50,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { useServer } from '@/hooks/useServer';
 import { resolveWindow, toApiDayParams, useTimeRange } from '@/hooks/useTimeRange';
 import { browseHref } from '@/lib/browseLinks';
-import { formatBytes } from '@/lib/formatters';
+import { formatBytes, formatNumber } from '@/lib/formatters';
+import { libraryNeedsSetup } from '@/lib/libraryStatus';
 import { formatCompactAge, formatLastUpdated, toIsoDate } from '@/lib/dateFormat';
 
 /**
@@ -95,12 +96,7 @@ function serversNeedingSync(
   statusByServer: Map<string, { data?: LibraryStatusResponse }>,
   selectedServers: Server[]
 ): Server[] {
-  return selectedServers.filter((server) => {
-    const result = statusByServer.get(server.id);
-    const data = result?.data;
-    if (!data) return false;
-    return !data.isSynced || data.needsBackfill || data.isBackfillRunning;
-  });
+  return selectedServers.filter((server) => libraryNeedsSetup(statusByServer.get(server.id)?.data));
 }
 
 /**
@@ -427,7 +423,7 @@ export function MediaOverview() {
       case 'year':
         return t('library.overview.thisYear');
       case 'all':
-        return t('common:time.allTime').toLowerCase();
+        return t('media.landing.shelves.captionMostPopular.all');
       default:
         return t('library.overview.thisPeriod');
     }
@@ -436,7 +432,7 @@ export function MediaOverview() {
   // The date-range picker only affects the Added stat, the growth chart, and
   // the Most Popular shelves - everything else on this page reflects the
   // whole library regardless of the picker, so it gets this hint instead.
-  const allTimeLabel = t('common:time.allTime').toLowerCase();
+  const allTimeLabel = t('media.landing.shelves.captionMostPopular.all');
 
   const unreadyServers = useMemo(
     () => (isMember ? [] : serversNeedingSync(statusResult.byServer, mediaLibraryServers)),
@@ -657,7 +653,7 @@ export function MediaOverview() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
                 <StatCard
                   icon={Database}
                   label={t('library.overview.totalItems')}
@@ -680,12 +676,11 @@ export function MediaOverview() {
                   icon={Tv}
                   label={t('common:media.episode_plural')}
                   value={formatNumber(stats?.episodeCount ?? 0)}
-                  subValue={joinMeta([
+                  subValue={
                     stats?.showCount
-                      ? `${formatNumber(stats.showCount)} ${t('library.overview.shows')}`
-                      : null,
-                    allTimeLabel,
-                  ])}
+                      ? `${t('library.overview.showCount', { count: stats.showCount })}, ${allTimeLabel}`
+                      : allTimeLabel
+                  }
                 />
                 <StatCard
                   icon={TrendingUp}

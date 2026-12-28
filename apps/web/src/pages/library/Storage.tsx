@@ -18,10 +18,11 @@ import {
   StaleContentTabs,
   RoiTable,
   StorageLibrariesTable,
+  StorageTrendTable,
   type StorageLibraryTableRow,
 } from '@/components/library';
 import { StoragePredictionChart } from '@/components/charts';
-import { PerServerCardGrid } from '@/components/server';
+import { PerServerCardGrid, SERVER_ROWS_FROM } from '@/components/server';
 import {
   useLibraryDuplicates,
   useLibraryStale,
@@ -32,7 +33,8 @@ import {
 import { useMultiServerQuery } from '@/hooks/useMultiServerQuery';
 import { useServer } from '@/hooks/useServer';
 import { useTimeRange } from '@/hooks/useTimeRange';
-import { formatBytes } from '@/lib/formatters';
+import { formatBytes, formatDecimal } from '@/lib/formatters';
+import { libraryNeedsSetup } from '@/lib/libraryStatus';
 import { api } from '@/lib/api';
 import { toast } from 'sonner';
 
@@ -98,7 +100,6 @@ export function LibraryStorage() {
         (storageMulti.byServer.get(server.id)?.data?.libraries ?? []).map((library) => ({
           ...library,
           serverId: server.id,
-          serverName: server.name,
         }))
       ),
     [selectedServers, storageMulti.byServer]
@@ -236,13 +237,9 @@ export function LibraryStorage() {
   };
 
   // Show empty state only if ALL selected servers need setup
-  const allNeedSetup = useMemo(() => {
-    if (statusResult.isLoading || selectedServerIds.length === 0) return false;
-    return selectedServerIds.every((id) => {
-      const s = statusResult.byServer.get(id)?.data;
-      return !s?.isSynced || s.needsBackfill || s.isBackfillRunning;
-    });
-  }, [statusResult, selectedServerIds]);
+  const allNeedSetup =
+    selectedServerIds.length > 0 &&
+    selectedServerIds.every((id) => libraryNeedsSetup(statusResult.byServer.get(id)?.data));
 
   if (allStorageErrors && firstStorageError) {
     return (
@@ -313,7 +310,7 @@ export function LibraryStorage() {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard
           icon={HardDrive}
           label={t('library.storage.totalStorage')}
@@ -365,7 +362,11 @@ export function LibraryStorage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <StorageLibrariesTable rows={libraryRows} isLoading={storageMulti.isLoading} />
+          <StorageLibrariesTable
+            rows={libraryRows}
+            servers={selectedServers}
+            isLoading={storageMulti.isLoading}
+          />
           {failedStorageServers.length > 0 && (
             <div className="mt-4">
               <InlineErrorState
@@ -415,6 +416,7 @@ export function LibraryStorage() {
               <div className="flex items-center gap-2">
                 <Switch
                   id="show-predictions"
+                  className="relative after:absolute after:-inset-x-2 after:-inset-y-3.5 md:after:-inset-y-1"
                   checked={showPredictions}
                   onCheckedChange={setShowPredictions}
                 />
@@ -426,14 +428,30 @@ export function LibraryStorage() {
           </div>
         </CardHeader>
         <CardContent>
-          {isMultiServer ? (
-            /* Multi-server: one chart card per server */
+          {isMultiServer && selectedServers.length >= SERVER_ROWS_FROM ? (
+            <StorageTrendTable
+              servers={selectedServers}
+              queries={storageMulti.byServer}
+              period={timeRange.period}
+              showPredictions={showPredictions}
+            />
+          ) : isMultiServer ? (
+            /* Two or three servers: one chart card per server */
             <PerServerCardGrid
               servers={selectedServers}
               renderServer={(server) => {
                 const entry = storageMulti.byServer.get(server.id);
+                if (entry?.isError && !entry.data) {
+                  return (
+                    <InlineErrorState
+                      message={t('library.storage.failedToLoad')}
+                      onRetry={() => void entry.refetch()}
+                    />
+                  );
+                }
                 return (
                   <StoragePredictionChart
+                    label={`${t('library.storage.storageTrend')}, ${server.name}`}
                     data={entry?.data}
                     isLoading={entry?.isLoading ?? true}
                     height={250}
@@ -446,6 +464,7 @@ export function LibraryStorage() {
           ) : (
             /* Single-server: original chart */
             <StoragePredictionChart
+              label={t('library.storage.storageTrend')}
               data={singleStorageEntry?.data}
               isLoading={storageMulti.isLoading}
               height={300}
@@ -498,12 +517,12 @@ export function LibraryStorage() {
         <CardHeader>
           <CardTitle className="text-base font-medium">{t('library.storage.contentROI')}</CardTitle>
           <p className="text-muted-foreground text-sm">
-            {t('library.storage.contentROIDesc')} · {rangeLabel}
+            {t('library.storage.contentROIDesc')} {rangeLabel}.
           </p>
           {roi.data?.summary && (
             <CardAction className="text-right">
               <p className="text-2xl font-semibold tabular-nums">
-                {roi.data.summary.avgWatchHoursPerGb.toFixed(2)}
+                {formatDecimal(roi.data.summary.avgWatchHoursPerGb, 2)}
               </p>
               <p className="text-muted-foreground text-sm">{t('library.storage.avgHoursPerGB')}</p>
             </CardAction>

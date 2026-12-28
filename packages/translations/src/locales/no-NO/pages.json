@@ -151,6 +151,14 @@
     "resources": {
       "system": "",
       "perServer": "",
+      "programOnly": "",
+      "windowAverage": "",
+      "notReported": "",
+      "tokenRejected": "",
+      "noTraffic": "",
+      "needsPlugin": "",
+      "pluginProblem": "",
+      "lastReading": "",
       "average": "",
       "total": ""
     },
@@ -474,7 +482,6 @@
     "overview": {
       "lastUpdated": "Sist oppdatert:",
       "totalItems": "Totalt antall elementer",
-      "shows": "serier",
       "added": "Lagt",
       "libraryGrowth": "Utvidelse av bibliotek",
       "failedToLoad": "Mislyktes i å laste inn biblioteks-statistikk",
@@ -520,14 +527,15 @@
         "noMusic": {
           "title": "",
           "description": ""
-        }
+        },
+        "inOther": ""
       },
       "resolution": {
-        "tooltip": "",
-        "empty": "",
         "itemCount_one": "",
         "itemCount_other": ""
-      }
+      },
+      "shareNote": "",
+      "openFullSize": ""
     },
     "storage": {
       "totalStorage": "Totalt lager",
@@ -551,7 +559,6 @@
       "duplicatesTitle": "",
       "duplicatesSubtitle": "",
       "growthPreChangeover": "",
-      "loadingDuplicates": "",
       "duplicatesFailed": "",
       "noDuplicatesTitle": "",
       "noDuplicatesDesc": "",
@@ -623,13 +630,15 @@
         "versions": "",
         "label": ""
       },
+      "shrinkPerMonth": "",
       "groupCount_one": "",
       "groupCount_other": "",
       "itemCount_one": "",
-      "itemCount_other": ""
+      "itemCount_other": "",
+      "predictedIn_one": "",
+      "predictedIn_other": ""
     },
     "watch": {
-      "watched": "Sett",
       "totalWatchTime": "Total visningstid",
       "completed": "Fullført",
       "peakHour": "Topp time",
@@ -660,8 +669,8 @@
           "description": ""
         }
       },
-      "percentWatchedValue": "",
-      "avgPerItemValue": "",
+      "playedOfValue": "",
+      "avgPlaysPerItemValue": "",
       "top": {
         "movies": {
           "empty": {
@@ -760,11 +769,7 @@
         "titles_other": ""
       },
       "monthly": {
-        "watchCount": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watchCount": ""
       },
       "growth": {
         "empty": {
@@ -773,22 +778,16 @@
         }
       },
       "hourly": {
-        "watches": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watches": ""
       },
       "completion": {
         "inProgress": "",
-        "notStarted": "",
+        "notPlayedInRange": "",
         "empty": {
-          "title": "",
-          "description": ""
-        },
-        "tooltip_one": "",
-        "tooltip_other": ""
+          "title": ""
+        }
       },
+      "ownScale": "",
       "watchesValue_one": "",
       "watchesValue_other": ""
     }
@@ -2448,7 +2447,10 @@
     "interruptionDescription": "En eller flere backend tjenester har blitt utilgjengelige. Denne siden vil automatisk oppdateres når tilkoblingen er gjenopprettet.",
     "unreachable": "",
     "restoreTitle": "Gjenoppretter fra sikkerhetskopi...",
+    "restoreDuration": "",
     "restoreFailed": "Gjenoppretting mislyktes",
+    "restoreDataUnchanged": "",
+    "restoreRecovering": "",
     "restorePhase": {
       "validating": "Validerer sikkerhetskopi",
       "creating_restore_point": "Oppretter gjenopprettingspunkt",
@@ -2492,6 +2494,7 @@
     "lastSeen": "",
     "areaName": "",
     "areaPlaces": "",
+    "onlyServer": "",
     "noneInView": "",
     "showAll": "",
     "streamCount_one": "",
@@ -2507,12 +2510,14 @@
   },
   "devices": {
     "analyzedSessions": "",
+    "analyzedSessionsScope": "",
     "directPlayRate": "Andel direkte avspilling",
     "videoAndAudio": "Video + lyd",
     "uniqueDevices": "Unike enheter",
     "uniqueCodecs": "Unike kodere",
     "deviceHealth": "Enhetens helse",
     "deviceHealthDesc": "Direkte avspilling etter enhetstype",
+    "deviceHealthOrder": "",
     "transcodeHotspots": "Transkodings-hotspots",
     "transcodeHotspotsDesc": "Kombinasjoner som forårsaker flest transkoder",
     "deviceAndCodec": "Enhet + kodek",
@@ -2521,13 +2526,16 @@
     "noTranscodeHotspots": "Ingen transkode hotspots",
     "compatibilityMatrix": "Kompatibilitetsmatrise",
     "compatibilityMatrixDesc": "Direkte avspillingsrater av enhet og videokodek. Sortert etter øktvolum.",
+    "compatibilityMatrixServers": "",
     "noDeviceDataPeriod": "Ingen enhetsdata i denne perioden",
     "legend": "Forklaring:",
     "directPlayHigh": "≥ 80% Direkte",
     "directPlayMid": "",
     "directPlayLow": "",
-    "analyzedSessionsTooltip_one": "",
-    "analyzedSessionsTooltip_other": ""
+    "transcodedOf_one": "",
+    "transcodedOf_other": "",
+    "compatibilityMatrixMinimum_one": "",
+    "compatibilityMatrixMinimum_other": ""
   },
   "downloads": {
     "dataDownloaded": "",
@@ -2546,12 +2554,23 @@
   "statsBandwidth": {
     "dataTransferred": "Data overført",
     "avgBitrate": "Snitt bitrate",
-    "avgBitrateMbps": "Gj.snittlig bitfrekvens (Mbps)",
     "peakBitrate": "Topp: {{value}} MB",
     "totalWatchTime": "Total visningstid",
     "uniqueUsers": "Unike brukere",
-    "dailyUsage": "Daglig bruk av Båndbredde",
-    "dailyUsageDesc": "Gjennomsnittlig bithastighet og antall økter over tid",
+    "dailyUsage": "Bruk av båndbredde",
+    "usageView": "",
+    "usageData": "",
+    "usageAverage": "",
+    "usageByWeek": "",
+    "usageByMonth": "",
+    "sessionsPerDay": "",
+    "sessionsPerWeek": "",
+    "sessionsPerMonth": "",
+    "listPeriod": "",
+    "wholeRange": "",
+    "serverPeak": "",
+    "serverPeaks": "",
+    "chooseServer": "",
     "noData": "Det finnes ingen data om båndbredde",
     "topPeopleTitle": "",
     "topPeopleCaption": "",
@@ -2563,6 +2582,7 @@
     "allStreams": "",
     "shareOfStreaming": "",
     "bandRange": "",
+    "streamsAtPeak_one": "",
     "streamsAtPeak_other": ""
   },
   "statsUsers": {

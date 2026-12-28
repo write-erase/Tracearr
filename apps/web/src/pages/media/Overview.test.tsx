@@ -200,13 +200,7 @@ function fullShelves(): ShelvesResponse {
     recentlyAddedAlbums: [],
     mostPlayedArtists: [],
     deadWeight: [],
-    kpis: {
-      watchedInPeriod: { titlesTouched: 12, totalTitles: 48 },
-      hoursWatched: 7230,
-      newlyAdded: { count: 6, totalBytes: 3_000_000_000, playedCount: 2 },
-      deadWeight: { count: 9, totalBytes: 45_000_000_000 },
-    },
-    meta: { movies: 42, shows: 7, artists: 0, albums: 0, totalFileSize: 123_456_789_000 },
+    meta: { movies: 42, shows: 7, artists: 0, albums: 0 },
   };
 }
 
@@ -273,11 +267,8 @@ describe('MediaOverview', () => {
 
     renderOverview();
 
-    // The mocked t() returns the raw key for a call with no interpolation
-    // options, lowercased by the component the same way it lowercases the
-    // real "All Time" label. Cards render it inside "(...)", so match by
-    // substring rather than the full node text.
-    const allTimeHints = screen.getAllByText(/common:time\.alltime/);
+    // Substring: the Episodes card has the number of shows before it.
+    const allTimeHints = screen.getAllByText(/captionMostPopular\.all$/);
     // Total Items, Total Size, Movies, Episodes.
     expect(allTimeHints.length).toBe(4);
 
@@ -600,7 +591,7 @@ describe('MediaOverview', () => {
         mostPopularMovies: [],
         mostPopularShows: [],
         deadWeight: [],
-        meta: { movies: 0, shows: 0, artists: 0, albums: 0, totalFileSize: 0 },
+        meta: { movies: 0, shows: 0, artists: 0, albums: 0 },
       },
     });
 
@@ -613,7 +604,7 @@ describe('MediaOverview', () => {
     mockShelvesReturn({
       data: {
         ...fullShelves(),
-        meta: { movies: 0, shows: 0, artists: 5, albums: 9, totalFileSize: 0 },
+        meta: { movies: 0, shows: 0, artists: 5, albums: 9 },
       },
     });
 
@@ -727,7 +718,7 @@ describe('MediaOverview as a member', () => {
     mockShelvesReturn({
       data: {
         ...fullShelves(),
-        meta: { movies: 0, shows: 0, artists: 0, albums: 0, totalFileSize: 0 },
+        meta: { movies: 0, shows: 0, artists: 0, albums: 0 },
       },
     });
 

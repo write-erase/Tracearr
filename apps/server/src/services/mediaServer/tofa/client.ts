@@ -37,6 +37,7 @@ import { lookupTofaMedia } from './mediaLookup.js';
 import {
   parseKeyScopes,
   parseLibraries,
+  parseTofaDownloadAddresses,
   parseTofaDownloadSource,
   parseTofaLibraryItem,
   parseTofaLiveSession,
@@ -55,6 +56,7 @@ import type {
   TofaCloudUser,
   TofaDiscoveryDetail,
   TofaDownload,
+  TofaDownloadTransfer,
   TofaDownloads,
   TofaKeyScopes,
   TofaLibrary,
@@ -86,6 +88,7 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const STOP_TIMEOUT_MS = 10_000;
 const PROBE_TIMEOUT_MS = 5_000;
 const SESSIONS_TIMEOUT_MS = 10_000;
+const METRICS_TIMEOUT_MS = 10_000;
 const LIVE_VIEWERS_TIMEOUT_MS = 5_000;
 const REQUEST_POSTER_TIMEOUT_MS = 5_000;
 // /media serves at most 200 a page, /media/files 1000, and /media/batch reads 50 at a time
@@ -115,13 +118,18 @@ const lastLiveSessions = new Map<string, { live: TofaLiveNowPlayingSession[]; re
 const LIVE_SESSIONS_KEPT_MS = SESSION_LIMITS.STALE_SESSION_TIMEOUT_SECONDS * 1000;
 
 /**
- * The downloads each server's download list last named, with their files, by server URL, file and
- * device. The poll records each download right after listing it, so describing one reads nothing
- * again.
+ * The downloads each server's download list last named, with their files and addresses, by server
+ * URL, file and device. The poll records each download right after listing it, so describing one
+ * reads nothing again.
  */
 const listedDownloads = new Map<
   string,
-  { download: TofaDownload; file: TofaMediaFile | undefined; expiresAt: number }
+  {
+    download: TofaDownload;
+    file: TofaMediaFile | undefined;
+    ipAddress: string | null;
+    expiresAt: number;
+  }
 >();
 const LISTED_DOWNLOADS_KEPT_MS = 5 * 60 * 1000;
 
@@ -369,7 +377,7 @@ export class TofaClient implements IMediaServerClient {
   }
 
   getMetrics(): Promise<TofaMetrics> {
-    return this.request<TofaMetrics>('/system/metrics');
+    return this.request<TofaMetrics>('/system/metrics', { timeout: METRICS_TIMEOUT_MS });
   }
 
   /** The completion percent at which tofa itself counts a play as watched. */
@@ -417,7 +425,23 @@ export class TofaClient implements IMediaServerClient {
             () => undefined
           )
         : undefined);
-    return parseTofaDownloadSource(request, download, file);
+    const ipAddress = listed
+      ? listed.ipAddress
+      : ((download && (await this.getDownloadAddresses()).get(download.id)) ?? null);
+    return parseTofaDownloadSource(request, download, file, ipAddress);
+  }
+
+  /** Where the latest downloads went, by download id; none when tofa does not list its transfers */
+  private async getDownloadAddresses(): Promise<Map<string, string>> {
+    try {
+      const { items } = await this.request<{ items: TofaDownloadTransfer[] }>(
+        `/system/downloads/history?limit=${DOWNLOADS_PAGE_LIMIT}`
+      );
+      return parseTofaDownloadAddresses(items);
+    } catch (error) {
+      log.debug('tofa download addresses could not be read', { err: error });
+      return new Map();
+    }
   }
 
   /** A page of finished plays, newest first, that started before the given time when one is given */
@@ -461,6 +485,8 @@ export class TofaClient implements IMediaServerClient {
       return [];
     });
     const byId = new Map(read.map((media) => [media.id, media]));
+    const addresses =
+      downloads.length > 0 ? await this.getDownloadAddresses() : new Map<string, string>();
 
     const now = Date.now();
     for (const [key, entry] of listedDownloads) {
@@ -471,6 +497,7 @@ export class TofaClient implements IMediaServerClient {
       listedDownloads.set(listedDownloadKey(this.url, download.media_file_id, download.device_id), {
         download,
         file: media?.files.find((file) => file.id === download.media_file_id),
+        ipAddress: addresses.get(download.id) ?? null,
         expiresAt: now + LISTED_DOWNLOADS_KEPT_MS,
       });
       return { download, media: media?.media };
@@ -667,6 +694,19 @@ export class TofaClient implements IMediaServerClient {
         revision: changes.latest_revision,
       },
     };
+  }
+
+  // The change feed reports removals
+  async countLibrary(): Promise<NotNeeded> {
+    return NOT_NEEDED;
+  }
+
+  async listRatingKeys(): Promise<NotNeeded> {
+    return NOT_NEEDED;
+  }
+
+  async getItemsByRatingKey(): Promise<NotNeeded> {
+    return NOT_NEEDED;
   }
 
   async getLibraryRevision(): Promise<number> {
