@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Server } from '@tracearr/shared';
+import type { Server, ServerResourceDataPoint } from '@tracearr/shared';
 import type { ServerLiveStatsSeries } from '@/hooks/queries/useServers';
 import { liveSeries } from '@/test/liveStats';
 import { makeServers } from '@/test/servers';
@@ -153,5 +153,23 @@ describe('LiveServerTable', () => {
       processLabel: 'Plex',
       averages: { processCpu: 15, hostCpu: 30 },
     });
+  });
+
+  it("opens Channels DVR to what it reported, not to the machine's CPU as its own (fork)", async () => {
+    const servers = makeServers(4);
+    servers[2] = { ...servers[2], type: 'channels_dvr' } as Server;
+    render(
+      table(
+        servers,
+        servers.map((server) => liveSeries(server.id, [null, null]))
+      )
+    );
+
+    expect(within(row('Server 3')).getAllByRole('cell')[0]).toHaveTextContent(/^30%/);
+    await userEvent.click(screen.getByRole('button', { name: 'Server 3' }));
+
+    const drawn = charts.resources.mock.lastCall?.[0] as { data: ServerResourceDataPoint[] };
+    expect(drawn.data.map((point) => point.processCpuUtilization)).toEqual([null, null]);
+    expect(drawn).toMatchObject({ averages: { hostCpu: 30 } });
   });
 });

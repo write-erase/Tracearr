@@ -20,6 +20,10 @@ draw the machine's CPU or RAM when they report none of their own, as before. The
 below it and the server table then use the machine's figure, and the line and the list say
 "(System)" after the name.
 
+Connor's note above the live stats says CPU and RAM are the program's, not the machine's. The fork
+adds which servers that is not true for, such as "Channels DVR (CPU)". Opening a server's row in
+the table draws its own charts from what it reported, so the machine's CPU stays labeled System.
+
 The live charts keep the fork's 11px legend, and its names flow on and wrap. Connor now hides the
 legend when several servers are selected, since the list below the chart names them.
 

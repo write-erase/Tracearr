@@ -9,7 +9,7 @@ import {
   type ServerResourceDataPoint,
 } from '@tracearr/shared';
 import { ServerTable, type ServerColumn, type ServerQuery } from '@/components/server';
-import type { ServerLiveStatsSeries } from '@/hooks/queries/useServers';
+import { liveAverages, type ServerLiveStatsSeries } from '@/hooks/queries/useServers';
 import { isMissingReading, LiveValue, MissingReading } from './LiveReading';
 import {
   averageBitrate,
@@ -213,15 +213,19 @@ export function LiveServerTable({
       queries={queries}
       columns={columns}
       errorMessage=""
-      renderDetail={({ stats, averages }, server) => (
-        <OneServerCharts
-          server={server}
-          statistics={stats.statistics}
-          bandwidth={stats.bandwidth}
-          {...averages}
-          clockSkewMs={clockSkewMs}
-        />
-      )}
+      renderDetail={({ stats, averages }, server) => {
+        // Its own charts tell the program from the machine, so they take what it reported (fork)
+        const reported = series.find((s) => s.serverId === server.id);
+        return (
+          <OneServerCharts
+            server={server}
+            statistics={(reported ?? stats).statistics}
+            bandwidth={stats.bandwidth}
+            {...(reported ? liveAverages(reported, serverNowSeconds) : averages)}
+            clockSkewMs={clockSkewMs}
+          />
+        );
+      }}
     />
   );
 }
