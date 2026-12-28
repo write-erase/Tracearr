@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ExpressionSpecification,
   GeoJSONSource,
+  LayerSpecification,
   LngLat,
   Map as MLMap,
   MapLayerMouseEvent,
@@ -9,7 +10,9 @@ import type {
 } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import { useTranslation } from 'react-i18next';
-import type { LocationStats } from '@tracearr/shared';
+import type { LocationStats, Server } from '@tracearr/shared';
+import { ServerLegend, ServerName } from '@/components/server';
+import { serverColorOn } from '@/lib/serverColors';
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/components/theme-provider';
 import { type Area, type AreaPoint, groupIntoAreas, mercatorAt } from './areas';
@@ -24,7 +27,6 @@ import {
   colorToHue,
   crossfadeCircleLayers,
   DEFAULT_SERVER_COLOR,
-  hasMapPosition,
   HEAT_FADE,
   heatmapLayer,
   hsl,
@@ -34,13 +36,14 @@ import {
   locationsGeojson,
   type PlaceCircle,
   placeCircles,
-  type ViewBounds,
 } from './maplibre';
+import { hasMapPosition, type ViewBounds } from './mapPosition';
+import { useLegendRoom } from './useLegendRoom';
 import {
   useAccentH,
   fitTo,
   useAutoFit,
-  useBasemapAvailable,
+  useBasemapUrl,
   useMapLang,
   useMapLibre,
   useResolvedDark,
@@ -64,12 +67,20 @@ interface StreamMapProps {
   onViewChange?: (bounds: ViewBounds) => void;
   /** Each change fits the map to every point. */
   fitAllSignal?: number;
+  /** Two or three servers to name on the map itself. */
+  legendServers?: Pick<Server, 'id' | 'name' | 'color'>[];
+  /** Server names by id, for the tooltip when there are several. */
+  serverNames?: Record<string, string>;
+  /** Draws only this server's circles in color. */
+  onlyServerId?: string | null;
 }
 
 interface TooltipState {
   members: string[];
   x: number;
   y: number;
+  /** Which way it opens, so a list of servers near an edge stays on the map. */
+  side: { left: boolean; up: boolean };
 }
 
 type Shown = Pick<Area, 'key' | 'members'>;
@@ -81,6 +92,10 @@ const REGROUP_MS = 250;
 const ZOOM_STEP = 0.25;
 
 const CLICKABLE_LAYERS = ['pts-auto', 'circles'];
+
+const OTHER_SERVER_STROKE = 'hsla(0, 0%, 50%, 0.45)';
+/** More than these are counted; the place's panel lists every one. */
+const TOOLTIP_SERVERS = 8;
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -134,13 +149,16 @@ export function StreamMap({
   onSelectArea,
   onViewChange,
   fitAllSignal = 0,
+  legendServers,
+  serverNames,
+  onlyServerId = null,
 }: StreamMapProps) {
   const { t } = useTranslation(['pages']);
   const { accentHue } = useTheme();
   const dark = useResolvedDark();
   const accentH = useAccentH();
   const lang = useMapLang();
-  const basemapOk = useBasemapAvailable();
+  const basemapUrl = useBasemapUrl();
   const containerRef = useRef<HTMLDivElement>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const savedCamera = useRef<{ center: LngLat; zoom: number } | null>(null);
@@ -158,8 +176,11 @@ export function StreamMap({
     if (!perServer || !serverColorMap) return [];
     const ids = new Set<string>();
     for (const l of locations) for (const s of l.servers ?? []) ids.add(s.serverId);
-    return [...ids].map((id) => ({ id, color: serverColorMap.get(id) ?? DEFAULT_SERVER_COLOR }));
-  }, [perServer, serverColorMap, locations]);
+    return [...ids].map((id) => ({
+      id,
+      color: serverColorOn(serverColorMap.get(id) ?? DEFAULT_SERVER_COLOR, dark),
+    }));
+  }, [perServer, serverColorMap, locations, dark]);
 
   const placedLocations = useMemo(() => locations.filter(hasMapPosition), [locations]);
   const areaPoints = useMemo<AreaPoint[]>(
@@ -178,10 +199,10 @@ export function StreamMap({
   }, [areaPoints, perServer, placedLocations]);
 
   const built = useMemo<{ style: StyleSpecification; areas?: Area[]; zoom: number } | null>(() => {
-    if (basemapOk === null) return null;
+    if (basemapUrl === null) return null;
     // oxlint-disable-next-line react/refs
     const zoom = zoomRef.current;
-    const s = buildBaseStyle({ dark, basemapOk, lang, accentH });
+    const s = buildBaseStyle({ dark, basemapUrl, lang, accentH });
     if (!hasData) return { style: s, zoom };
 
     // The style carries the grouping for the current zoom: a style rebuild diffs the source
@@ -195,19 +216,36 @@ export function StreamMap({
 
     const accentFill = hsl(accentHue, 80, 60);
     const accentStroke = hsl(accentHue, 80, 50);
-    const circleColor: ExpressionSpecification | string = perServer
-      ? ([
-          'match',
-          ['get', 'serverId'],
-          ...serverColors.flatMap((sc) => [sc.id, sc.color]),
-          DEFAULT_SERVER_COLOR,
-        ] as unknown as ExpressionSpecification)
+    const colored = onlyServerId
+      ? serverColors.filter(({ id }) => id === onlyServerId)
+      : serverColors;
+    const byServer = (otherwise: string): ExpressionSpecification | string =>
+      colored.length > 0
+        ? ([
+            'match',
+            ['get', 'serverId'],
+            ...colored.flatMap((sc) => [sc.id, sc.color]),
+            otherwise,
+          ] as unknown as ExpressionSpecification)
+        : otherwise;
+    const circleColor = perServer
+      ? byServer(onlyServerId ? 'rgba(0, 0, 0, 0)' : DEFAULT_SERVER_COLOR)
       : accentFill;
-    const circleStroke = perServer ? circleColor : accentStroke;
+    const circleStroke = perServer
+      ? byServer(onlyServerId ? OTHER_SERVER_STROKE : DEFAULT_SERVER_COLOR)
+      : accentStroke;
+
+    const onTop = (layer: LayerSpecification): LayerSpecification =>
+      onlyServerId && layer.type === 'circle'
+        ? {
+            ...layer,
+            layout: { 'circle-sort-key': ['match', ['get', 'serverId'], onlyServerId, 1, 0] },
+          }
+        : layer;
 
     if (viewMode === 'heatmap') {
       const heat = perServer
-        ? serverColors.map(({ id, color }) =>
+        ? colored.map(({ id, color }) =>
             heatmapLayer(`heat-${id}`, 'streams', colorToHue(color) ?? accentHue, [
               '==',
               ['get', 'serverId'],
@@ -218,20 +256,21 @@ export function StreamMap({
       addDataLayers(
         s,
         ...heat,
-        ...crossfadeCircleLayers('streams', circleColor, circleStroke, dark, accentH)
+        ...crossfadeCircleLayers('streams', circleColor, circleStroke, dark, accentH).map(onTop)
       );
     } else {
-      addDataLayers(s, circlesLayer('streams', circleColor, circleStroke));
+      addDataLayers(s, onTop(circlesLayer('streams', circleColor, circleStroke)));
     }
     return { style: s, areas, zoom };
   }, [
-    basemapOk,
+    basemapUrl,
     dark,
     lang,
     hasData,
     locations,
     perServer,
     serverColors,
+    onlyServerId,
     viewMode,
     accentHue,
     accentH,
@@ -241,6 +280,9 @@ export function StreamMap({
 
   const webglOk = isWebglSupported();
   const map = useMapLibre(containerRef, style);
+  const legendRef = useRef<HTMLDivElement>(null);
+  const legend = hasData ? legendServers : undefined;
+  useLegendRoom(map, legendRef, legend);
 
   const byKey = useMemo(() => new Map(locations.map((l) => [locationKey(l), l])), [locations]);
   const hasSelection = selectedMembers.size > 0;
@@ -406,7 +448,10 @@ export function StreamMap({
       const hit = featureMembers(e);
       if (!hit) return;
       map.getCanvas().style.cursor = 'pointer';
-      setTooltip({ members: hit.members, x: e.point.x, y: e.point.y });
+      const { x, y } = e.point;
+      const { clientWidth, clientHeight } = map.getCanvas();
+      const side = { left: x > clientWidth / 2, up: y > clientHeight / 2 };
+      setTooltip({ members: hit.members, x, y, side });
       onHover?.(hit.members);
     };
     const leave = () => {
@@ -449,6 +494,17 @@ export function StreamMap({
   const tooltipPlaces = tooltip?.members.flatMap((k) => byKey.get(k) ?? []) ?? [];
   const tooltipLocation = tooltipPlaces[0];
 
+  const tooltipServers = useMemo(() => {
+    if (!perServer || !serverNames) return [];
+    const counts = new Map<string, number>();
+    for (const key of tooltip?.members ?? []) {
+      for (const s of byKey.get(key)?.servers ?? []) {
+        counts.set(s.serverId, (counts.get(s.serverId) ?? 0) + s.count);
+      }
+    }
+    return [...counts].sort((a, b) => b[1] - a[1]);
+  }, [perServer, serverNames, tooltip?.members, byKey]);
+
   if (!webglOk) {
     return <MapUnavailable className={className} />;
   }
@@ -459,8 +515,15 @@ export function StreamMap({
 
       {tooltip && tooltipLocation && (
         <div
-          className="bg-popover text-popover-foreground pointer-events-none absolute z-10 rounded-md border px-2 py-1 text-xs shadow-md"
-          style={{ left: tooltip.x + 12, top: tooltip.y + 12 }}
+          className={cn(
+            'bg-popover text-popover-foreground pointer-events-none absolute z-20 w-max max-w-64 rounded-md border px-2 py-1 text-xs shadow-md',
+            tooltip.side.left && '-translate-x-full',
+            tooltip.side.up && '-translate-y-full'
+          )}
+          style={{
+            left: tooltip.x + (tooltip.side.left ? -12 : 12),
+            top: tooltip.y + (tooltip.side.up ? -12 : 12),
+          }}
         >
           {tooltipPlaces.length > 1 ? (
             <>
@@ -483,10 +546,31 @@ export function StreamMap({
               </div>
             </>
           )}
+          {tooltipServers.length > 0 && (
+            <ul className="mt-1 space-y-0.5 border-t pt-1">
+              {tooltipServers.slice(0, TOOLTIP_SERVERS).map(([id, count]) => (
+                <li key={id} className="flex items-start justify-between gap-3">
+                  <ServerName
+                    server={{ name: serverNames?.[id] ?? id, color: serverColorMap?.get(id) }}
+                  />
+                  <span className="tabular-nums">{count.toLocaleString()}</span>
+                </li>
+              ))}
+              {tooltipServers.length > TOOLTIP_SERVERS && (
+                <li className="text-muted-foreground">
+                  {t('media.posterCard.moreServers', {
+                    count: tooltipServers.length - TOOLTIP_SERVERS,
+                  })}
+                </li>
+              )}
+            </ul>
+          )}
         </div>
       )}
 
-      {basemapOk === false && (
+      {legend && <ServerLegend ref={legendRef} variant="floating" servers={legend} />}
+
+      {basemapUrl === false && (
         <div className="bg-card/80 text-muted-foreground absolute bottom-2 left-2 rounded-md border px-2 py-1 text-xs backdrop-blur-sm">
           {t('map.basemapMissing')}
         </div>

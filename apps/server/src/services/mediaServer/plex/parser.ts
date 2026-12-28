@@ -1871,11 +1871,40 @@ export function parseLibraryItemsResponse(data: unknown): MediaLibraryItem[] {
   return parseArray(metadata, (item) => parseLibraryItem(item as Record<string, unknown>));
 }
 
+const PARENT_TYPES = new Set<unknown>(['show', 'season', 'artist', 'album']);
+
+/**
+ * Whether the item is in Plex's trash, where it keeps resolving by key. A parent proves nothing:
+ * Plex sets deletedAt on a show and season as soon as one of their episodes is in the trash.
+ */
+function isTrashed(item: Record<string, unknown>): boolean {
+  return item.deletedAt != null && !PARENT_TYPES.has(item.type);
+}
+
+/** Whether it is a trailer or other extra, a collection or a playlist, which no listing of items holds. */
+function isNoLibraryItem(item: Record<string, unknown>): boolean {
+  return item.extraType != null || item.type === 'collection' || item.type === 'playlist';
+}
+
+/** Items from a batched /library/metadata/{keys} response, less any in Plex's trash. */
+export function parseLookedUpItems(data: unknown): MediaLibraryItem[] {
+  const container = data as { MediaContainer?: { Metadata?: Array<Record<string, unknown>> } };
+  const kept = container.MediaContainer?.Metadata?.filter((item) => !isTrashed(item));
+  return parseLibraryItemsResponse({ MediaContainer: { Metadata: kept } });
+}
+
+/** Every rating key on a listing page, items in Plex's trash included, as the listing counts them. */
+export function parseListedKeys(data: unknown): string[] {
+  const container = data as { MediaContainer?: { Metadata?: Array<{ ratingKey?: unknown }> } };
+  return (container.MediaContainer?.Metadata ?? []).map((item) => parseString(item.ratingKey));
+}
+
 /**
  * Rating keys from a batched /library/metadata/{keys} response that still
- * belong to the section. Items in Plex's trash keep resolving by key with
- * deletedAt set, and an item moved to another section answers with that
- * section's id; neither counts as present here.
+ * belong to the section. An item in Plex's trash or moved to another section,
+ * which answers with that section's id, does not count as present here. Nor does
+ * a key that names something else by now: a rebuilt Plex database hands its keys
+ * out afresh, and thousands of old movie keys can come back as trailers.
  */
 export function parseRatingKeys(data: unknown, sectionId: string): string[] {
   const container = data as { MediaContainer?: { Metadata?: unknown[] } };
@@ -1883,7 +1912,7 @@ export function parseRatingKeys(data: unknown, sectionId: string): string[] {
   for (const raw of container?.MediaContainer?.Metadata ?? []) {
     const item = raw as Record<string, unknown>;
     const key = parseString(item.ratingKey);
-    if (key === '' || item.deletedAt != null) continue;
+    if (key === '' || isNoLibraryItem(item) || isTrashed(item)) continue;
     if (item.librarySectionID != null && String(item.librarySectionID) !== sectionId) continue;
     keys.push(key);
   }

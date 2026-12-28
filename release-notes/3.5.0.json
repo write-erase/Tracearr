@@ -1,0 +1,105 @@
+{
+  "version": "3.5.0",
+  "date": "2026-12-28",
+  "headline": "Safer restores, a map you can choose, and pages that fit your phone",
+  "highlights": [
+    {
+      "title": "Restores that leave your data in place",
+      "body": "A restore now loads next to your current data and only takes over once it is complete. If it fails or is cut off, everything stays as it was and Tracearr says why. Backups from the all-in-one image now restore into Docker Compose too.",
+      "docs": "https://docs.tracearr.com/configuration/backup"
+    },
+    {
+      "title": "Choose your world map",
+      "body": "Pick the standard or the full map in Settings → General → Behavior. The full one is a separate 540 MB download, which makes the Docker images about 360 MB smaller.",
+      "docs": "https://docs.tracearr.com/configuration/environment#world-map"
+    },
+    {
+      "title": "Pages that fit your screen",
+      "body": "Tables and charts fit phones and tablets without scrolling sideways. With four or more servers, charts list each one by name."
+    },
+    {
+      "title": "Much faster to open",
+      "body": "The first visit downloads 0.7 MB instead of 4.4. Later visits load no app files until the next update."
+    }
+  ],
+  "changes": [
+    {
+      "type": "new",
+      "text": "move from the all-in-one image to Docker Compose with a backup, which now restores there",
+      "docs": "https://docs.tracearr.com/getting-started/installation/supervised"
+    },
+    {
+      "type": "new",
+      "text": "Slovak, picked in Settings → General"
+    },
+    {
+      "type": "improved",
+      "text": "a season of new episodes or a deletion no longer sets off a full library scan"
+    },
+    {
+      "type": "improved",
+      "text": "Library Watch shows completion as bars with numbers in place of rings"
+    },
+    {
+      "type": "improved",
+      "text": "Library Genres for artists opens much faster in large music libraries, most of all over long ranges"
+    },
+    {
+      "type": "improved",
+      "text": "the dashboard charts Silo's live bandwidth, and the CPU Silo uses beside the host's"
+    },
+    {
+      "type": "fix",
+      "text": "a delayed automation stop no longer hits someone who pressed play again"
+    },
+    {
+      "type": "fix",
+      "text": "a paused stream that Tracearr stops no longer counts the pause as watch time"
+    },
+    {
+      "type": "fix",
+      "text": "a Plex server that stops accepting its token is reported within two minutes, not once its connection drops"
+    },
+    {
+      "type": "fix",
+      "text": "an automation that stops all of someone's streams no longer leaves one running now and then"
+    },
+    {
+      "type": "fix",
+      "text": "plays that start after an import on the same day show in statistics right away, not the next day"
+    },
+    {
+      "type": "fix",
+      "text": "daily bandwidth, Library Watch and People count days in your time zone, not UTC"
+    },
+    {
+      "type": "fix",
+      "text": "title pages count a show as finished after every episode, and a movie once it counts as watched"
+    },
+    {
+      "type": "fix",
+      "text": "session details opened from a user, a title or a link cover the whole play and list its segments"
+    },
+    {
+      "type": "fix",
+      "text": "the tofa CPU line counts its database and background work, as tofa's own Health page does"
+    },
+    {
+      "type": "fix",
+      "text": "new tofa downloads show the IP address and location they went to"
+    },
+    {
+      "type": "security",
+      "text": "members with limited libraries no longer see posters, file sizes, seasons or counts from closed ones"
+    },
+    {
+      "type": "security",
+      "text": "restoring a backup where it was made no longer brings back removed phones and sign-ins or old passwords",
+      "docs": "https://docs.tracearr.com/configuration/backup"
+    },
+    {
+      "type": "note",
+      "text": "the full world map (540 MB) downloads once by itself after updating, the map works meanwhile"
+    }
+  ]
+}

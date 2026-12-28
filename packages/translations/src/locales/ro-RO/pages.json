@@ -153,6 +153,14 @@
     "resources": {
       "system": "",
       "perServer": "",
+      "programOnly": "",
+      "windowAverage": "",
+      "notReported": "",
+      "tokenRejected": "",
+      "noTraffic": "",
+      "needsPlugin": "",
+      "pluginProblem": "",
+      "lastReading": "",
       "average": "",
       "total": ""
     },
@@ -498,7 +506,6 @@
     "overview": {
       "lastUpdated": "Ultima actualizare:",
       "totalItems": "Total articole",
-      "shows": "spectacole",
       "added": "Adăugat",
       "libraryGrowth": "Creștere bibliotecă",
       "failedToLoad": "Încărcarea statisticilor bibliotecii nu a reușit",
@@ -548,15 +555,16 @@
         "noMusic": {
           "title": "",
           "description": ""
-        }
+        },
+        "inOther": ""
       },
       "resolution": {
-        "tooltip": "",
-        "empty": "",
         "itemCount_one": "",
         "itemCount_few": "",
         "itemCount_other": ""
-      }
+      },
+      "shareNote": "",
+      "openFullSize": ""
     },
     "storage": {
       "totalStorage": "Stocare totală",
@@ -580,7 +588,6 @@
       "duplicatesTitle": "",
       "duplicatesSubtitle": "",
       "growthPreChangeover": "",
-      "loadingDuplicates": "",
       "duplicatesFailed": "",
       "noDuplicatesTitle": "",
       "noDuplicatesDesc": "",
@@ -655,15 +662,18 @@
         "versions": "",
         "label": ""
       },
+      "shrinkPerMonth": "",
       "groupCount_one": "",
       "groupCount_few": "",
       "groupCount_other": "",
       "itemCount_one": "",
       "itemCount_few": "",
-      "itemCount_other": ""
+      "itemCount_other": "",
+      "predictedIn_one": "",
+      "predictedIn_few": "",
+      "predictedIn_other": ""
     },
     "watch": {
-      "watched": "Vizionat",
       "totalWatchTime": "Timp total de vizionare",
       "completed": "Completat",
       "peakHour": "Ora de vârf",
@@ -694,8 +704,8 @@
           "description": ""
         }
       },
-      "percentWatchedValue": "",
-      "avgPerItemValue": "",
+      "playedOfValue": "",
+      "avgPlaysPerItemValue": "",
       "top": {
         "movies": {
           "empty": {
@@ -797,11 +807,7 @@
         "titles_other": ""
       },
       "monthly": {
-        "watchCount": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watchCount": ""
       },
       "growth": {
         "empty": {
@@ -810,23 +816,16 @@
         }
       },
       "hourly": {
-        "watches": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watches": ""
       },
       "completion": {
         "inProgress": "",
-        "notStarted": "",
+        "notPlayedInRange": "",
         "empty": {
-          "title": "",
-          "description": ""
-        },
-        "tooltip_one": "",
-        "tooltip_few": "",
-        "tooltip_other": ""
+          "title": ""
+        }
       },
+      "ownScale": "",
       "watchesValue_one": "",
       "watchesValue_few": "",
       "watchesValue_other": ""
@@ -2508,7 +2507,10 @@
     "interruptionDescription": "Unul sau mai multe servicii backend au devenit indisponibile. Această pagină se va reîmprospăta automat atunci când conectivitatea este restabilită.",
     "unreachable": "",
     "restoreTitle": "Restaurare din backup...",
+    "restoreDuration": "",
     "restoreFailed": "Restabilirea a eșuat",
+    "restoreDataUnchanged": "",
+    "restoreRecovering": "",
     "restorePhase": {
       "validating": "Validare copie de rezervă",
       "creating_restore_point": "Crearea punctului de restaurare",
@@ -2552,6 +2554,7 @@
     "lastSeen": "",
     "areaName": "",
     "areaPlaces": "",
+    "onlyServer": "",
     "noneInView": "",
     "showAll": "",
     "streamCount_one": "",
@@ -2572,12 +2575,14 @@
   },
   "devices": {
     "analyzedSessions": "",
+    "analyzedSessionsScope": "",
     "directPlayRate": "Rată de redare directă",
     "videoAndAudio": "",
     "uniqueDevices": "Dispozitive unice",
     "uniqueCodecs": "Codec-uri unice",
     "deviceHealth": "Sănătatea dispozitivului",
     "deviceHealthDesc": "Rata de redare directă după tipul dispozitivului",
+    "deviceHealthOrder": "",
     "transcodeHotspots": "Hotspot-uri de transcodare",
     "transcodeHotspotsDesc": "Combinații care provoacă cele mai multe tranzacții",
     "deviceAndCodec": "Dispozitiv + Codec",
@@ -2586,14 +2591,18 @@
     "noTranscodeHotspots": "Fără hotspoturi transcodare",
     "compatibilityMatrix": "Compatibilitate Matricea",
     "compatibilityMatrixDesc": "Ratele de redare directă pe dispozitiv și codecul video. Sortat după volumul sesiunii.",
+    "compatibilityMatrixServers": "",
     "noDeviceDataPeriod": "Nu există date despre dispozitiv în această perioadă",
     "legend": "Legendă:",
     "directPlayHigh": "≥80% direct",
     "directPlayMid": "",
     "directPlayLow": "",
-    "analyzedSessionsTooltip_one": "",
-    "analyzedSessionsTooltip_few": "",
-    "analyzedSessionsTooltip_other": ""
+    "transcodedOf_one": "",
+    "transcodedOf_few": "",
+    "transcodedOf_other": "",
+    "compatibilityMatrixMinimum_one": "",
+    "compatibilityMatrixMinimum_few": "",
+    "compatibilityMatrixMinimum_other": ""
   },
   "downloads": {
     "dataDownloaded": "",
@@ -2613,12 +2622,23 @@
   "statsBandwidth": {
     "dataTransferred": "Date transferate",
     "avgBitrate": "Bitrate mediu",
-    "avgBitrateMbps": "Bitrate mediu (Mbps)",
     "peakBitrate": "Vârf: {{value}} Mbps",
     "totalWatchTime": "Timp total de vizionare",
     "uniqueUsers": "Utilizatori Unici",
-    "dailyUsage": "Utilizare zilnică a lățimii de bandă",
-    "dailyUsageDesc": "Media ratei de biți și a numărului de sesiuni în timp",
+    "dailyUsage": "Utilizarea lățimii de bandă",
+    "usageView": "",
+    "usageData": "",
+    "usageAverage": "",
+    "usageByWeek": "",
+    "usageByMonth": "",
+    "sessionsPerDay": "",
+    "sessionsPerWeek": "",
+    "sessionsPerMonth": "",
+    "listPeriod": "",
+    "wholeRange": "",
+    "serverPeak": "",
+    "serverPeaks": "",
+    "chooseServer": "",
     "noData": "Nu sunt disponibile date despre lățimea benzii",
     "topPeopleTitle": "",
     "topPeopleCaption": "",
@@ -2630,6 +2650,8 @@
     "allStreams": "",
     "shareOfStreaming": "",
     "bandRange": "",
+    "streamsAtPeak_one": "",
+    "streamsAtPeak_few": "",
     "streamsAtPeak_other": ""
   },
   "statsUsers": {

@@ -12,6 +12,7 @@ import {
   type LoginMethods,
   type BackupScheduleType,
   type EmailBrandingSettings,
+  type LastRestore,
 } from '@tracearr/shared';
 import { db } from '../db/client.js';
 import { settings } from '../db/schema.js';
@@ -50,6 +51,7 @@ const PUBLIC_DEFAULTS: Settings = {
   preferredPosterServerId: null,
   memberServerActivity: false,
   memberSsoOnly: false,
+  mapDetail: 'standard',
 };
 
 export interface ImportedHistoryLinkState {
@@ -62,6 +64,13 @@ export interface ImportedHistoryLinkState {
   generation: number;
   /** ISO time of the last re-arm; automatic runs stop a fixed time after it */
   armedAt: string;
+}
+
+export interface AggregatesBehind {
+  /** Each aggregate of plays by view. */
+  plays: Record<string, string>;
+  /** The first of the library aggregates to end, which are filled together. */
+  library: string | null;
 }
 
 /**
@@ -77,6 +86,8 @@ const INTERNAL_DEFAULTS = {
   // ISO 8601 - set once when pre-changeover snapshot history has been
   // regenerated in multi-version semantics; retires the growth fit clamp
   snapshotsNormalizedAt: null as string | null,
+  // ISO 8601 - when that was tried and a library failed
+  snapshotNormalizationTries: [] as string[],
   // ISO 8601 - set once when library history before the 2015 date floor has
   // been dropped from library_snapshots and its aggregates
   libraryHistoryFlooredAt: null as string | null,
@@ -113,6 +124,11 @@ const INTERNAL_DEFAULTS = {
     refreshFrom: null as string | null,
     breaker: null as { at: string; servers: RepairCount[] } | null,
   },
+  lastRestore: null as LastRestore | null,
+  // Where the aggregates of a restored backup end, until they are filled up to today
+  aggregatesBehind: null as AggregatesBehind | null,
+  // TimescaleDB's jobs are off for a dump. A command that was killed cannot turn them on again
+  jobsStoppedForDump: false as boolean,
 };
 
 type InternalSettings = typeof INTERNAL_DEFAULTS;
@@ -239,6 +255,21 @@ export async function setSetting<K extends SettingKey>(
     set: { value },
   });
   cacheSetting(key, value);
+}
+
+/** Store a value only when the key has none yet; another process that got there first wins. */
+export async function setSettingIfMissing<K extends SettingKey>(
+  key: K,
+  value: SettingTypes[K]
+): Promise<void> {
+  const rows = await db
+    .insert(settings)
+    .values({ name: key, value })
+    .onConflictDoNothing({ target: settings.name })
+    .returning({ name: settings.name });
+  // Either way the default a read before this one may have cached is no longer the answer
+  if (rows.length > 0) cacheSetting(key, value);
+  else settingsCache.delete(key);
 }
 
 const LINK_GENERATION = sql`COALESCE((${settings.value}->>'generation')::int, 0)`;

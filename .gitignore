@@ -46,7 +46,7 @@ AGENTS.md
 COMMON_REGRESSIONS.md
 MERGE_INSTRUCTION.md
 
-# Database (keep GeoLite2 database committed; pnpm basemap builds the pmtiles archive)
+# Database (keep GeoLite2 database committed; pnpm basemap downloads the pmtiles archive)
 data/*.mmdb
 data/*.pmtiles
 !data/GeoLite2-City.mmdb

@@ -43,7 +43,7 @@ For the full feature tour, see [upstream's README](https://github.com/connorgall
 - Live TV progress and programme artwork from the guide,
 - Library browsing for TV shows, movies and imported videos, with file sizes and links to open them in Channels DVR,
 - The same episode on Channels DVR and another server shows as one item,
-- Stop a stream on a device on your local network from the dashboard,
+- Stop a stream on an Apple TV or another TV device on your local network from the dashboard,
 - A Channels DVR card on the dashboard: recordings in progress with exact times and a Stop button, recordings coming up in the next 24 hours, tuners in use and free disk space,
 - Skip one episode of a series pass from Coming Up (and unskip it), or cancel a one-time recording,
 - Alerts for a failed recording, a recording that resumes, a recording that loses its stream for a moment, upcoming recordings that need more tuners than their source has, and the DVR disk running low (at a percentage you choose, which also sets when the disk pill turns amber),
@@ -60,7 +60,7 @@ Channels DVR does not provide individual user accounts, so Tracearr identifies v
 
 - Library browsing covers TV shows, movies and imported videos. Quality details (resolution, codecs, audio channels) are read from filename tags such as `[Bluray-720p][AC3 2.0][x264]`, so files without them show no quality info. File sizes come from Channels' `/dvr/files` list.
 - Importing past watch history is not supported. Sessions Tracearr observes are still recorded in History.
-- Streams can only be stopped when the playback device is on your local network and reachable from the Tracearr server (Tracearr calls the Channels app on the device at port 57000). Remote streams and the Channels web player cannot be stopped, and the optional termination message is not shown.
+- Streams can only be stopped when the playback device is on your local network and reachable from the Tracearr server (Tracearr calls the Channels app on the device at port 57000). The Channels app takes these requests on TV devices. On an iPhone and a Mac it did not when tested, so streams there cannot be stopped. Remote streams and the Channels web player cannot be stopped either, and the optional termination message is not shown.
 - Streams that reach Channels DVR through Tailscale Services into a Docker container in bridge mode cannot be stopped: Channels DVR sees the Docker gateway (`172.17.0.1`) instead of the device. In this setup Channels DVR can also report the Channels app on an iPhone as its web player, so that stream shows as "Web Browser" in Tracearr.
 - The web player does not say which browser it runs in, and its pause state is detected about 20 seconds late.
 - Recording alerts are checked once a minute, so an alert can arrive up to a minute after the event.
@@ -84,12 +84,12 @@ All images are on `ghcr.io/write-erase/tracearr`, for AMD64 and ARM64. Release i
 | --------------------- | -------------------------------------------------------- |
 | `latest`              | Latest release (requires external DB/Redis)              |
 | `supervised-latest`   | All-in-one latest release                                |
-| `3.4.0-r1`            | A pinned release (requires external DB/Redis)            |
-| `supervised-3.4.0-r1` | All-in-one pinned release                                |
+| `3.5.0-r1`            | A pinned release (requires external DB/Redis)            |
+| `supervised-3.5.0-r1` | All-in-one pinned release                                |
 | `dev`                 | Built from the `dev` branch (requires external DB/Redis) |
 | `supervised-dev`      | All-in-one, built from the `dev` branch                  |
 
-Each development build is also tagged with its own version, numbered after the Tracearr version it builds on: `3.4.0-d4` is the fourth development image published on 3.4.0 (`supervised-3.4.0-d4` for the all-in-one image). Installs on `dev` or `supervised-dev` are told when a newer development build is out; they are not told about releases.
+Each development build is also tagged with its own version, numbered after the Tracearr version it builds on: `3.5.0-d4` is the fourth development image published on 3.5.0 (`supervised-3.5.0-d4` for the all-in-one image). Installs on `dev` or `supervised-dev` are told when a newer development build is out; they are not told about releases.
 
 The supervised image bundles the app, TimescaleDB and Redis in one container and generates its own secrets on first boot. The standalone image needs `timescale` and `redis` deployed alongside it.
 
@@ -136,7 +136,7 @@ Add `-y` to either command to skip the confirmation prompt. If you used both int
 
 ```bash
 docker logs tracearr          # Application logs
-docker logs tracearr-postgres # Database logs
+docker logs tracearr-db       # Database logs
 docker logs tracearr-redis    # Cache logs
 ```
 
@@ -154,23 +154,22 @@ Set `LOG_LEVEL=debug` for verbose output.
 
 ### Building your own image
 
-The stream map basemap is generated during a local Docker build if
-`data/basemap.pmtiles` is missing. The first build downloads the pinned
-Protomaps extract (about 550 MB) and needs network access; run `pnpm basemap`
-beforehand if you want to reuse the archive across image builds.
+A local Docker build downloads the stream map basemap (182 MB) if
+`data/basemap.pmtiles` is missing, and needs network access for it; run
+`pnpm basemap` beforehand if you want to reuse the file across image builds.
 
 ```bash
 # Standalone image
 docker build -f docker/Dockerfile -t tracearr \
-  --build-arg APP_VERSION=3.4.0 --build-arg APP_TAG=v3.4.0-r1 \
-  --build-arg APP_UPSTREAM_VERSION=3.4.0 --build-arg APP_FORK_REVISION=1 --build-arg APP_FORK_VERSION=3.4.0-r1 \
+  --build-arg APP_VERSION=3.5.0 --build-arg APP_TAG=v3.5.0-r1 \
+  --build-arg APP_UPSTREAM_VERSION=3.5.0 --build-arg APP_FORK_REVISION=1 --build-arg APP_FORK_VERSION=3.5.0-r1 \
   --build-arg APP_FORK_REPO=write-erase/Tracearr --build-arg APP_IMAGE_REPO=ghcr.io/write-erase/tracearr \
   --build-arg APP_COMMIT="$(git rev-parse --short HEAD)" --build-arg APP_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 
 # Supervised image
 docker build -f docker/Dockerfile.supervised -t tracearr-supervised \
-  --build-arg APP_VERSION=3.4.0 --build-arg APP_TAG=supervised-3.4.0-r1 \
-  --build-arg APP_UPSTREAM_VERSION=3.4.0 --build-arg APP_FORK_REVISION=1 --build-arg APP_FORK_VERSION=3.4.0-r1 \
+  --build-arg APP_VERSION=3.5.0 --build-arg APP_TAG=supervised-3.5.0-r1 \
+  --build-arg APP_UPSTREAM_VERSION=3.5.0 --build-arg APP_FORK_REVISION=1 --build-arg APP_FORK_VERSION=3.5.0-r1 \
   --build-arg APP_FORK_REPO=write-erase/Tracearr --build-arg APP_IMAGE_REPO=ghcr.io/write-erase/tracearr \
   --build-arg APP_COMMIT="$(git rev-parse --short HEAD)" --build-arg APP_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 ```
@@ -191,7 +190,7 @@ cp .env.example .env
 # Run migrations
 pnpm --filter @tracearr/server db:migrate
 
-# Build the stream map basemap (about 550 MB, once)
+# Download the stream map basemap (182 MB, once)
 pnpm basemap
 
 # Start dev servers

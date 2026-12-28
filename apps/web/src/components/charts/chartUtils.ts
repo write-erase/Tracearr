@@ -1,8 +1,9 @@
 import type Highcharts from 'highcharts';
 import type { TFunction } from 'i18next';
-import type { PlaysMediaGroup, SeriesMeta, Server } from '@tracearr/shared';
+import type { PlaysMediaGroup, SeriesMeta } from '@tracearr/shared';
 import {
   axisDateTimeLabelFormats,
+  browserTimeZone,
   formatKpiHours,
   formatSeriesBucket,
   getFormatLocale,
@@ -20,39 +21,6 @@ export function chartLang(): Highcharts.LangOptions {
     decimalPoint: parts.find((part) => part.type === 'decimal')?.value,
     thousandsSep: parts.find((part) => part.type === 'group')?.value,
   };
-}
-
-/**
- * Build one Highcharts series per server in stable server order.
- * Rows not matching any server in `servers` are silently dropped. With `xs`, each series is
- * aligned to those x positions with null where the server has no row; without it, a series is
- * its sorted [x, y] pairs.
- */
-export function buildPerServerSeries<T extends { serverId: string }>(
-  rows: T[],
-  servers: Pick<Server, 'id' | 'name' | 'color'>[],
-  getPoint: (row: T) => [number, number | null],
-  opts?: { type?: 'area' | 'column' | 'line'; stacking?: 'normal'; yAxis?: number; xs?: number[] }
-): Highcharts.SeriesOptionsType[] {
-  const type = opts?.type ?? 'area';
-  // Lines per server are drawn over each other, never stacked into a total.
-  const stacking = opts?.stacking ?? (type === 'line' ? undefined : 'normal');
-  const { xs, yAxis } = opts ?? {};
-
-  return servers.map((server) => {
-    const points = rows.filter((r) => r.serverId === server.id).map(getPoint);
-    const valueAt = new Map(points);
-    const data = xs ? xs.map((x) => valueAt.get(x) ?? null) : points.sort((a, b) => a[0] - b[0]);
-
-    return {
-      type,
-      name: server.name,
-      color: server.color ?? undefined,
-      ...(stacking && { stacking }),
-      ...(yAxis === undefined ? {} : { yAxis }),
-      data,
-    };
-  });
 }
 
 export const NO_TITLE = { text: undefined };
@@ -73,6 +41,16 @@ export function baseChartOptions(
   };
 }
 
+/** Container props that name a chart for screen readers, which cannot read the drawing itself. */
+export function namedChart(label: string) {
+  return { role: 'img', 'aria-label': label, style: { width: '100%', height: '100%' } };
+}
+
+/** The same for a chart that shares its box with something below it, which 100% would push out. */
+export function namedChartAbove(label: string) {
+  return { ...namedChart(label), style: { width: '100%' } };
+}
+
 /** Popover colors for a tooltip; a chart spreads this and adds its own formatter. */
 export const TOOLTIP_SURFACE: Highcharts.TooltipOptions = {
   backgroundColor: 'oklch(var(--popover))',
@@ -84,21 +62,37 @@ export const AXIS_LABEL_STYLE: Highcharts.CSSObject = { color: 'oklch(var(--mute
 
 export const AXIS_LINE_COLOR = 'oklch(var(--border))';
 
-/** The time axis of a series over a range, with hours in its labels for hourly buckets. */
-export function rangeXAxis(): Highcharts.XAxisOptions {
+/**
+ * The time axis of a series over a range, with hours in its labels for hourly buckets. Its zone
+ * is the one requests send, so ticks fall on the midnights and hours the buckets start at.
+ */
+export function rangeTimeAxis(): Pick<Highcharts.Options, 'time' | 'xAxis'> {
   return {
-    type: 'datetime',
-    tickPixelInterval: 120,
-    dateTimeLabelFormats: axisDateTimeLabelFormats(true),
-    labels: {
-      style: AXIS_LABEL_STYLE,
+    time: { timezone: browserTimeZone() },
+    xAxis: {
+      type: 'datetime',
+      tickPixelInterval: 120,
+      dateTimeLabelFormats: axisDateTimeLabelFormats(true),
+      labels: {
+        style: AXIS_LABEL_STYLE,
+      },
+      lineColor: AXIS_LINE_COLOR,
+      tickColor: AXIS_LINE_COLOR,
+      startOnTick: false,
+      endOnTick: false,
     },
-    lineColor: AXIS_LINE_COLOR,
-    tickColor: AXIS_LINE_COLOR,
-    startOnTick: false,
-    endOnTick: false,
   };
 }
+
+/** Labels an axis with separators at any size: 2,000. */
+export const numberTick: Highcharts.AxisLabelsFormatterCallbackFunction = function () {
+  return Number(this.value).toLocaleString();
+};
+
+/** The same for a bitrate: 1,500 Mbps. */
+export const mbpsTick: Highcharts.AxisLabelsFormatterCallbackFunction = function () {
+  return `${Number(this.value).toLocaleString()} Mbps`;
+};
 
 /** Line and area points show a marker only while hovered. */
 export const HOVER_MARKER: Highcharts.PointMarkerOptionsObject = {
@@ -123,7 +117,7 @@ export const LEGEND_FOREGROUND = {
   itemHoverStyle: { color: 'oklch(var(--primary))' },
 } satisfies Pick<Highcharts.LegendOptions, 'itemStyle' | 'itemHoverStyle'>;
 
-/** Unordered categories (platforms, top lists) cycle these in order. */
+/** Unordered categories, such as platforms, cycle these in order. */
 export const CATEGORICAL_COLORS = [
   'oklch(var(--chart-1))',
   'oklch(var(--chart-2))',
@@ -149,6 +143,17 @@ export const PLAYBACK_COLORS = {
   audioTranscode: 'oklch(var(--playback-audio))',
   transcode: 'oklch(var(--playback-transcode))',
 } as const;
+
+/** Fill under a line that fades toward the axis. `token` is the color's variable, such as --primary. */
+export function fadingFill(token: string): Highcharts.GradientColorObject {
+  return {
+    linearGradient: { x1: 0, y1: 0, x2: 0, y2: 1 },
+    stops: [
+      [0, `oklch(var(${token}) / 0.3)`],
+      [1, `oklch(var(${token}) / 0.05)`],
+    ],
+  };
+}
 
 /** Fill for stacked areas: light enough that the series below and the grid show through. */
 export const STACKED_AREA_FILL_OPACITY = 0.25;
@@ -248,9 +253,17 @@ export function buildMediaGroupSeries<T extends { mediaType?: PlaysMediaGroup; c
   });
 }
 
-/** One tooltip line: the series color, its name and the value. */
+/** One tooltip line: a dot in the color, the name and the value. */
+export function tooltipLine(
+  color: Highcharts.Point['color'],
+  name: string,
+  value: string | number | undefined
+): string {
+  return `<span style="color:${color}">●</span> ${name}: <b>${value}</b>`;
+}
+
 export function tooltipRow(point: Highcharts.Point, value: string | number | undefined = point.y) {
-  return `<span style="color:${point.color}">●</span> ${point.series.name}: <b>${value}</b>`;
+  return tooltipLine(point.color, point.series.name, value);
 }
 
 /** A muted, indented line under a tooltip row, for detail about that row. */

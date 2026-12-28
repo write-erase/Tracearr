@@ -17,7 +17,7 @@
     "signOut": "Abmelden",
     "continue": "Fortfahren",
     "back": "Zurück",
-    "skip": "",
+    "skip": "Überspringen",
     "next": "Weiter",
     "acknowledge": "Bestätigen",
     "dismiss": "Verwerfen",
@@ -56,7 +56,8 @@
     "connected": "Verbunden",
     "saving": "Speichern...",
     "dismissing": "Wird verworfen...",
-    "acknowledging": "Wird bestätigt..."
+    "acknowledging": "Wird bestätigt...",
+    "unreachable": ""
   },
   "playback": {
     "playing": "Läuft",
@@ -114,7 +115,7 @@
     "platform": "Plattform",
     "location": "Standort",
     "local": "Lokal",
-    "moreInfo": "",
+    "moreInfo": "Mehr Informationen",
     "ipAddress": "IP-Adresse",
     "quality": "Qualität",
     "status": "Status",
@@ -177,9 +178,11 @@
   "table": {
     "selectAllOnPage": "Seite komplett auswählen",
     "selectRow": "Zeile auswählen",
-    "pageOf": "Seite {{page}} von {{total}}",
+    "pageOf": "Seite {{page, number}} von {{total, number}}",
     "pagination": "Seitennavigation",
-    "goToPage": "Gehe zur Seite {{page}}"
+    "goToPage": "Gehe zur Seite {{page}}",
+    "sortedAscending": "",
+    "sortedDescending": ""
   },
   "filters": {
     "clearAll": "Alle löschen",
@@ -224,8 +227,8 @@
   "count": {
     "user_one": "{{count}} Benutzer",
     "user_other": "{{count}} Benutzer",
-    "session_one": "{{count}} Sitzung",
-    "session_other": "{{count}} Sitzungen",
+    "session_one": "{{count, number}} Sitzung",
+    "session_other": "{{count, number}} Sitzungen",
     "download_one": "{{count}} download",
     "download_other": "{{count}} downloads",
     "stream_one": "{{count}} Stream",
@@ -276,6 +279,7 @@
     "noSessionsFound": "Keine Sitzungen gefunden",
     "noUserData": "Keine Benutzerdaten verfügbar",
     "noPlayData": "Keine Wiedergabedaten verfügbar",
+    "nothingPlayedInRange": "",
     "noLocationData": "Es liegen keine Standortdaten vor"
   },
   "confirmations": {

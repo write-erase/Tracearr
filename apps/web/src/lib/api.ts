@@ -138,6 +138,7 @@ import type {
   TailscaleInfo,
   // Backup & Restore types
   BackupMetadata,
+  LastRestore,
   BackupListItem,
   BackupScheduleType,
   // Cross-server user merging types
@@ -169,11 +170,8 @@ import type {
   MediaPlatformBreakdownResponse,
   MediaSeasonHeatResponse,
   ImageCacheStatus,
-  ServerResourceDataPoint,
-  ServerBandwidthDataPoint,
-  BandwidthSample,
-  BandwidthAccount,
-  BandwidthDevice,
+  MapDetailStatus,
+  ServersLiveStats,
   TEMPLATE_GROUPS,
   TemplateDefinition,
   TemplateEnvelope,
@@ -225,6 +223,15 @@ export type UserListParams = Partial<UserRosterFilters> & {
   orderBy?: UserSortField;
   orderDir?: 'asc' | 'desc';
 };
+
+export interface PeopleQueryOptions {
+  rank?: PeopleRank;
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  /** False leaves both request counts at 0, for a list that never shows them. */
+  includeRequests?: boolean;
+}
 
 /** Violation query params: the server's own filter schema plus paging and sort. */
 export type ViolationListParams = Partial<ViolationRosterFilters> & {
@@ -985,16 +992,10 @@ class ApiClient {
         method: 'POST',
         body: JSON.stringify({ historical }),
       }),
-    liveStats: (id: string) =>
-      this.request<{
-        serverId: string;
-        statistics: ServerResourceDataPoint[];
-        bandwidth: ServerBandwidthDataPoint[];
-        bandwidthSamples: BandwidthSample[];
-        bandwidthAccounts: BandwidthAccount[];
-        bandwidthDevices: BandwidthDevice[];
-        fetchedAt: string;
-      }>(`/servers/${id}/live-stats`),
+    liveStats: (serverIds: string[], signal: AbortSignal) => {
+      const params = new URLSearchParams(serverIds.map((id) => ['serverIds', id]));
+      return this.request<ServersLiveStats>(`/servers/live-stats?${params}`, { signal });
+    },
     health: async () => {
       const response = await this.request<{
         data: { serverId: string; serverName: string; reason?: ServerDownReason }[];
@@ -1460,13 +1461,14 @@ class ApiClient {
     people: (
       timeRange: StatsTimeRange,
       serverIds: string[] | undefined,
-      opts: { rank?: PeopleRank; page?: number; pageSize?: number; search?: string } = {}
+      opts: PeopleQueryOptions = {}
     ) => {
       const params = this.buildStatsParamsMulti(timeRange, serverIds);
       if (opts.rank) params.set('rank', opts.rank);
       if (opts.page) params.set('page', String(opts.page));
       if (opts.pageSize) params.set('pageSize', String(opts.pageSize));
       if (opts.search) params.set('search', opts.search);
+      if (opts.includeRequests === false) params.set('includeRequests', 'false');
       return this.request<PeopleResponse>(`/stats/people?${params.toString()}`);
     },
     downloads: (timeRange: StatsTimeRange, serverIds: string[] | undefined, page = 1) => {
@@ -1808,6 +1810,7 @@ class ApiClient {
       params.set('period', range.period);
       if (range.startDate) params.set('startDate', range.startDate);
       if (range.endDate) params.set('endDate', range.endDate);
+      params.set('timezone', browserTimeZone());
       return this.request<WatchResponse>(`/library/watch?${params.toString()}`);
     },
     patterns: (
@@ -1880,6 +1883,7 @@ class ApiClient {
       params.set('sortOrder', sortOrder);
       params.set('page', String(page));
       params.set('pageSize', String(pageSize));
+      params.set('timezone', browserTimeZone());
       return this.request<TopMoviesResponse>(`/library/top-movies?${params.toString()}`);
     },
     topShows: (
@@ -1905,6 +1909,7 @@ class ApiClient {
       params.set('sortOrder', sortOrder);
       params.set('page', String(page));
       params.set('pageSize', String(pageSize));
+      params.set('timezone', browserTimeZone());
       return this.request<TopShowsResponse>(`/library/top-shows?${params.toString()}`);
     },
     codecs: (serverId?: string) => {
@@ -2066,6 +2071,8 @@ class ApiClient {
     dismissStorageWarning: () =>
       this.request<void>('/settings/storage-warning/dismiss', { method: 'POST' }),
     getImageCache: () => this.request<ImageCacheStatus>('/settings/image-cache'),
+    getMapDetail: () => this.request<MapDetailStatus>('/settings/map-detail'),
+    retryMap: () => this.request<void>('/settings/map-detail/retry', { method: 'POST' }),
   };
 
   map = {
@@ -2624,7 +2631,17 @@ class ApiClient {
         canRestore: boolean;
         pgVersion: string;
         timescaleVersion: string;
+        /** Every TimescaleDB version the database server can run, newest first */
+        timescaleVersions: string[];
+        /** Dumps that 3.4.0 and older kept when they could not undo a failed restore */
+        leftoverRestorePoints: string[];
       }>('/backup/info'),
+    getLastRestore: () => this.request<{ lastRestore: LastRestore | null }>('/backup/last-restore'),
+    dismissLastRestore: (at: string) =>
+      this.request<void>('/backup/last-restore/dismiss', {
+        method: 'POST',
+        body: JSON.stringify({ at }),
+      }),
     getSchedule: () =>
       this.request<{
         type: BackupScheduleType;

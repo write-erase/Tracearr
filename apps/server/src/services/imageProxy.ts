@@ -24,6 +24,7 @@ import {
 } from '@tracearr/shared';
 import { db } from '../db/client.js';
 import { servers, libraryItems, mediaRequests, requestServices } from '../db/schema.js';
+import { HttpClientError, isHttpStatus, isUnavailable } from '../utils/http.js';
 import { assertSafeProbeUrl, SsrfBlockedError } from '../utils/ssrf.js';
 import {
   DISPATCHARR_LOGO_PATH,
@@ -55,6 +56,8 @@ sharp.concurrency(1);
 // container's writable layer and is lost on recreate.
 export const IMAGE_CACHE_DIR =
   process.env.IMAGE_CACHE_DIR ?? join(process.cwd(), 'data', 'image-cache');
+/** Holds the downloaded world map, which is no poster: services/basemapDownload.ts looks after it. */
+export const BASEMAP_FOLDER = 'basemap';
 const CACHE_TTL_MS = TIME_MS.DAY;
 
 // Ensure cache directory exists
@@ -147,8 +150,8 @@ interface ProxyResult {
   /** The upstream fetch failed and this is a placeholder. Background warms
    *  turn it into an error; live requests render it. */
   degraded?: boolean;
-  /** Why a degraded result failed. itemFault: the server answered (or the path was refused before
-   *  asking), so this one image is the problem rather than the server. */
+  /** Why a degraded result failed. itemFault: the server gave an answer about this image (or the
+   *  path was refused before asking), so the image is the problem rather than the server. */
   failure?: { reason: string; itemFault: boolean };
 }
 
@@ -982,7 +985,7 @@ async function runMissPipeline(args: MissPipelineArgs): Promise<ProxyResult> {
   // hiccup degrades to the old behavior instead of a broken image.
   const release = await acquireFetchSlot();
   let serverAnswered = false;
-  let rateLimited = false;
+  let serverFault = false;
   try {
     // Inside the try so a blocked path degrades to the fallback image like any
     // other upstream failure, instead of escaping as a 500.
@@ -1042,7 +1045,6 @@ async function runMissPipeline(args: MissPipelineArgs): Promise<ProxyResult> {
       try {
         const response = await fetchFromOrigin(origin, candidate);
         serverAnswered = true;
-        if (response.status === 429) rateLimited = true;
 
         // Reject only clearly-non-image payloads (the Plex transcoder can
         // return an XML error page with a 200). Anything else - image/*,
@@ -1054,13 +1056,20 @@ async function runMissPipeline(args: MissPipelineArgs): Promise<ProxyResult> {
           // Drain the body so undici releases the connection instead of
           // holding it open until the socket times out.
           await response.body?.cancel().catch(() => undefined);
-          throw new Error(`HTTP ${response.status} (${contentType || 'no content-type'})`);
+          throw new HttpClientError({
+            service: origin.kind,
+            statusCode: response.status,
+            statusText: response.statusText,
+            url: imagePath,
+            message: `HTTP ${response.status} (${contentType || 'no content-type'})`,
+          });
         }
 
         imageBuffer = Buffer.from(await response.arrayBuffer());
         break;
       } catch (err) {
         lastError = err;
+        serverFault ||= isUnavailable(err) || isHttpStatus(err, 401, 403);
       }
     }
     if (!imageBuffer) {
@@ -1096,7 +1105,7 @@ async function runMissPipeline(args: MissPipelineArgs): Promise<ProxyResult> {
       failure: {
         reason: err instanceof Error ? err.message : String(err),
         itemFault:
-          !rateLimited &&
+          !serverFault &&
           (serverAnswered || err instanceof SsrfBlockedError || err instanceof NoServerImageError),
       },
       data: getFallbackImage(fallback, width, height),
@@ -1256,17 +1265,6 @@ export async function proxyAccountPicture(url: string, size: number): Promise<Pr
   } finally {
     release();
   }
-}
-
-/**
- * Get a gravatar URL for an email
- */
-export function getGravatarUrl(email: string | null | undefined, size: number = 100): string {
-  if (!email) {
-    return ''; // Will use fallback
-  }
-  const hash = createHash('md5').update(email.toLowerCase().trim()).digest('hex');
-  return `https://www.gravatar.com/avatar/${hash}?s=${size}&d=mp`;
 }
 
 // ============================================================================

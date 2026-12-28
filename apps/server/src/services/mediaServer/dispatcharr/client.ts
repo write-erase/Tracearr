@@ -797,6 +797,18 @@ export class DispatcharrClient implements IMediaServerClient {
     return { items: [], totalCount: 0, feed: NOT_NEEDED };
   }
 
+  async countLibrary(): Promise<NotNeeded> {
+    return NOT_NEEDED;
+  }
+
+  async listRatingKeys(): Promise<NotNeeded> {
+    return NOT_NEEDED;
+  }
+
+  async getItemsByRatingKey(): Promise<NotNeeded> {
+    return NOT_NEEDED;
+  }
+
   async getLibraryRevision(): Promise<NotNeeded> {
     return NOT_NEEDED;
   }

@@ -42,7 +42,7 @@
     "reload": "Recarregar"
   },
   "states": {
-    "loading": "Carregandochar@@0",
+    "loading": "A carregar...",
     "error": "ERRO",
     "success": "Sucesso",
     "failed": "Falhou",
@@ -52,16 +52,17 @@
     "inactive": "Inativo",
     "enabled": "Ativado",
     "disabled": "Desabilitado",
-    "connecting": "Conectandochar@@0",
+    "connecting": "A ligar...",
     "connected": "Conectado",
     "saving": "Salvando...",
     "dismissing": "A descartar...",
-    "acknowledging": "A reconhecer..."
+    "acknowledging": "A reconhecer...",
+    "unreachable": ""
   },
   "playback": {
     "playing": "Reproduzindo",
     "paused": "Pausado",
-    "buffering": "Buffering",
+    "buffering": "A carregar",
     "endsAt": "Termina às {{time}}",
     "stopped": "Parado",
     "directPlay": "Reprodução direta",
@@ -69,7 +70,7 @@
     "audioTranscode": "Transcodificação de Áudio",
     "transcode": "Transcodificação",
     "hwTranscode": "Transcodificação por Hardware",
-    "burnIn": "Burn-in",
+    "burnIn": "Incrustação",
     "watched": "Visto",
     "played": "Reproduzido"
   },
@@ -177,9 +178,11 @@
   "table": {
     "selectAllOnPage": "Selecionar tudo na página",
     "selectRow": "Selecione a linha",
-    "pageOf": "Página {{page}} de {{total}}",
+    "pageOf": "Página {{page, number}} de {{total, number}}",
     "pagination": "Paginação",
-    "goToPage": "Ir para a página {{page}}"
+    "goToPage": "Ir para a página {{page}}",
+    "sortedAscending": "",
+    "sortedDescending": ""
   },
   "filters": {
     "clearAll": "Limpar tudo",
@@ -224,8 +227,8 @@
   "count": {
     "user_one": "{{count}} utilizador",
     "user_other": "{{count}} utilizadores",
-    "session_one": "{{count}} sessão",
-    "session_other": "{{count}} sessões",
+    "session_one": "{{count, number}} sessão",
+    "session_other": "{{count, number}} sessões",
     "download_one": "",
     "download_other": "",
     "stream_one": "{{count}} transmissão",
@@ -278,6 +281,7 @@
     "noSessionsFound": "Nenhuma sessão encontrada",
     "noUserData": "Sem dados de utilizador disponíveis",
     "noPlayData": "",
+    "nothingPlayedInRange": "",
     "noLocationData": ""
   },
   "confirmations": {

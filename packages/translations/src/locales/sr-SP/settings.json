@@ -143,6 +143,34 @@
       "needHint_one": "",
       "needHint_few": "",
       "needHint_other": ""
+    },
+    "mapDetail": {
+      "title": "",
+      "description": "",
+      "standard": "",
+      "standardDesc": "",
+      "full": "",
+      "fullDesc": "",
+      "inUse": "",
+      "custom": "",
+      "deleteTitle": "",
+      "deleteDescription": "",
+      "starting": "",
+      "progress": "",
+      "failed": "",
+      "standardStays": "",
+      "nextTry": "",
+      "dailyLimit": "",
+      "error": {
+        "unreachable": "",
+        "interrupted": "",
+        "refused": "",
+        "wrong_file": "",
+        "checksum": "",
+        "no_space": "",
+        "not_writable": "",
+        "not_kept": ""
+      }
     }
   },
   "servers": {
@@ -681,6 +709,7 @@
     "databaseSize": "",
     "freeSpace": "",
     "lowDiskSpace": "",
+    "leftoverRestorePoints": "",
     "backupHistory": "",
     "noBackups": "",
     "version": "",
@@ -725,13 +754,24 @@
       "libraryItems": "",
       "tables": "",
       "warning": "",
+      "trust": "",
       "confirmLabel": "",
       "confirm": "",
       "complete": "",
       "failed": "",
       "cannotRestore": "",
       "pgVersionMismatch": "",
-      "tsVersionMismatch": ""
+      "pgVersionFix": "",
+      "tsVersionMismatch": "",
+      "tsVersionMissing": "",
+      "tsVersionUnknown": "",
+      "tsVersionFix": "",
+      "databaseImageFix": "",
+      "databaseImageHelm": "",
+      "databaseImageOwnServer": "",
+      "copyImage": "",
+      "warningSameInstall": "",
+      "warningOtherInstall": ""
     },
     "toast": {
       "backupCreated": "",
@@ -744,6 +784,20 @@
       "restoreStartFailed": "",
       "scheduleSaved": "",
       "scheduleError": ""
+    },
+    "lastRestore": {
+      "restored": "",
+      "needsSecret": "",
+      "oldUnsubscribeLinks": "",
+      "keptFromBefore": "",
+      "keptDatabase": "",
+      "alsoKept": "",
+      "failed": "",
+      "reason": "",
+      "dismissFailed": "",
+      "missingPlays_one": "",
+      "missingPlays_few": "",
+      "missingPlays_other": ""
     }
   },
   "newsletters": {

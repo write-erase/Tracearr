@@ -671,10 +671,8 @@ export interface SessionSegment {
   pausedDurationMs: number;
 }
 
-// Session with user/server details (from paginated API)
-// When returned from history queries, sessions are grouped by reference_id
-// Note: The single session endpoint (GET /sessions/:id) returns totalDurationMs,
-// while paginated list queries aggregate duration and don't include it.
+// Session with user/server details. History queries and GET /sessions/:id both group sessions by
+// reference_id, so times, watch time and progress are the whole play's.
 export interface SessionWithDetails extends Omit<Session, 'ratingKey' | 'externalSessionId'> {
   user: Pick<ServerUser, 'id' | 'username' | 'thumbUrl'> & { identityName: string | null };
   server: Pick<Server, 'id' | 'name' | 'type'>;
@@ -882,7 +880,9 @@ export interface MyStats {
 }
 
 /** GET /stats/me/titles: what the viewer watched most in the last 30 days, as poster rows. */
-export interface MyTopTitleRow extends ShelfRow {
+export interface MyTopTitleRow extends Omit<ShelfRow, 'mediaId'> {
+  /** Null for a title in no library the viewer can open: it has no page for them */
+  mediaId: string | null;
   watchedState: WatchedState;
   plays: number;
   watchTimeMs: number;
@@ -1260,6 +1260,38 @@ export interface ServerLiveStats {
   fetchedAt: string;
 }
 
+/**
+ * live: the server answers and its samples move on. stale: neither for 15 s, so this is its last
+ * reading. noData: nothing for 30 s. pending: asked, and nothing that can be shown yet.
+ * notSupported: this server type never reports the series.
+ */
+export type LiveStatsState = 'live' | 'stale' | 'pending' | 'noData' | 'notSupported';
+
+export interface LiveStatsStatus {
+  state: LiveStatsState;
+  /** When the newest sample came in, on the same clock as the reply's fetchedAt; null without a reading */
+  readAt: string | null;
+  /** When live ends unless a newer sample comes in, on the same clock; stale ends LIVE_STATS_STALE_SECONDS later */
+  liveUntil: string | null;
+}
+
+/** One server in the combined reply. Points keep the time they were sampled, however old. */
+export interface ServerLiveReadings {
+  /** Newest first */
+  statistics: ServerResourceDataPoint[];
+  statisticsStatus: LiveStatsStatus;
+  /** Newest first */
+  bandwidth: ServerBandwidthDataPoint[];
+  bandwidthStatus: LiveStatsStatus;
+}
+
+/** GET /servers/live-stats: every requested server the caller may see, by server id */
+export interface ServersLiveStats {
+  /** ISO, on the Tracearr server's clock - the charts' axis anchor */
+  fetchedAt: string;
+  servers: Record<string, ServerLiveReadings>;
+}
+
 // Unit system for display preferences (stored in settings)
 export type UnitSystem = 'metric' | 'imperial';
 
@@ -1317,12 +1349,41 @@ export interface Settings {
   memberServerActivity: boolean;
   // Admins and members sign in only through SSO; their Plex, Jellyfin and Emby sign-in is refused
   memberSsoOnly: boolean;
+  // standard is the world map in the image; full is downloaded into the image cache
+  mapDetail: MapDetail;
 }
 
 /** GET and PATCH /settings: the settings plus deployment facts that are not settings. */
 export interface SettingsResponse extends Settings {
   /** Read-only: all three OIDC env vars are set. Not stored, and a PATCH cannot change it. */
   oidcConfigured: boolean;
+}
+
+export type MapDetail = 'standard' | 'full';
+
+/**
+ * Why the full map is not there. `not_kept`: it was downloaded before and the folder lost it, so it
+ * is not fetched again until the owner asks.
+ */
+export type MapDownloadError =
+  | { code: 'refused'; httpStatus: number }
+  | { code: 'no_space'; neededBytes: number }
+  | {
+      code: 'unreachable' | 'interrupted' | 'wrong_file' | 'checksum' | 'not_writable' | 'not_kept';
+    };
+
+/** GET /settings/map-detail. Sizes in bytes. */
+export interface MapDetailStatus {
+  /** What the map draws from now; `custom` is a file the owner put in place, which always wins. */
+  inUse: MapDetail | 'custom' | null;
+  sizes: Record<MapDetail, number>;
+  downloading: boolean;
+  receivedBytes: number;
+  error: MapDownloadError | null;
+  /** ISO time of the next automatic try after `error`. */
+  nextAttemptAt: string | null;
+  /** That try is this late because of the daily limit on what repeated downloads may load. */
+  dailyLimitReached: boolean;
 }
 
 /** GET /settings/image-cache. Sizes in bytes; timestamps ISO. */
@@ -2763,7 +2824,6 @@ export interface DailyBandwidthRow {
 // Daily bandwidth response
 export interface DailyBandwidthResponse {
   data: DailyBandwidthRow[];
-  usingAggregate: boolean;
 }
 
 // Top bandwidth user
@@ -3214,7 +3274,7 @@ export interface CatalogCodecOptionsResponse {
 }
 
 // Shelves endpoint (GET /library/shelves) - windowed library command center:
-// four type-split shelves, a KPI strip, and a dead-weight (storage reclaim)
+// type-split shelves, title counts, and a dead-weight (storage reclaim)
 // module. All-users aggregate (no per-viewer lens) so the whole payload is
 // cacheable verbatim per (scope, period).
 
@@ -3256,48 +3316,11 @@ export interface DeadWeightRow extends ShelfRow {
   addedAt: string | null;
 }
 
-export interface ShelvesKpiWatchedInPeriod {
-  /**
-   * Distinct canonical titles (movies + shows) with >=1 play in the window. Absent for a member
-   * while the owner's memberServerActivity is off.
-   */
-  titlesTouched?: number;
-  /** Total canonical titles (movies + shows) in scope, all-time. */
-  totalTitles: number;
-}
-
-export interface ShelvesKpiNewlyAdded {
-  /** Canonical titles (movies + shows) added within the window. */
-  count: number;
-  totalBytes: number;
-  /** Of the titles added in the window, how many have ever been played. Omitted for members without server activity. */
-  playedCount?: number;
-}
-
-export interface ShelvesKpiDeadWeight {
-  /** All-time never-watched canonical title count (not window-scoped). */
-  count: number;
-  totalBytes: number;
-}
-
-export interface ShelvesKpis {
-  watchedInPeriod: ShelvesKpiWatchedInPeriod;
-  /**
-   * Total watched time across the window, in seconds. Absent for a member while the owner's
-   * memberServerActivity is off.
-   */
-  hoursWatched?: number;
-  newlyAdded: ShelvesKpiNewlyAdded;
-  /** Omitted when the request opts out via includeDeadWeight=false. */
-  deadWeight?: ShelvesKpiDeadWeight;
-}
-
 export interface ShelvesResponseMeta {
   movies: number;
   shows: number;
   artists: number;
   albums: number;
-  totalFileSize: number;
 }
 
 /** One server's album row; albums do not fold across servers here. */
@@ -3324,7 +3347,6 @@ export interface ShelvesResponse {
   recentlyAddedAlbums: AlbumShelfRow[];
   mostPlayedArtists: MostPopularShelfRow[];
   deadWeight?: DeadWeightRow[];
-  kpis: ShelvesKpis;
   meta: ShelvesResponseMeta;
 }
 
@@ -3786,8 +3808,10 @@ export interface MediaStatsResponse {
   windows: { all_time: MediaStatsWindow; last_30: MediaStatsWindow; last_7: MediaStatsWindow };
 }
 
+/** One person, whichever of their server accounts they watched on. */
 export interface MediaWatcherEntry {
   user: {
+    /** The account they watched it on most */
     serverUserId: string;
     userId: string;
     serverId: string;
@@ -3800,9 +3824,18 @@ export interface MediaWatcherEntry {
   };
   plays: number;
   watchTimeMs: number;
+  /** By the watched flag; a show or season is finished once every available episode is. */
+  finished: boolean;
+  /**
+   * 100 once finished and never before. Until then, finished episodes over available ones for a
+   * show or season, and the furthest one play got for anything else.
+   */
   completionPct: number | null;
   lastWatchedDay: string | null;
-  distinctEpisodesWatched: number | null;
+  /** Finished episodes now in the library; shows and seasons only. */
+  episodesFinished: number | null;
+  /** Episodes now in the library on the servers asked for; shows and seasons only. */
+  episodesAvailable: number | null;
 }
 
 export interface MediaWatchersResponse {
@@ -3903,6 +3936,8 @@ export interface PatternsResponse {
   trend: {
     bucket: TrendBucket;
     points: TrendPoint[];
+    /** The end buckets the window covers only part of, such as today. Neither can be the quietest. */
+    partial: SeriesMeta['partial'];
     busiest: string | null;
     quietest: string | null;
   };
@@ -4079,9 +4114,12 @@ export interface BackupMetadata {
   format: 1;
   createdAt: string;
   app: {
+    /** Connor's version, which a restore compares with the running one */
     version: string;
     commit: string;
     tag: string;
+    /** The fork's own version (3.5.0-r1, 3.5.0-d2); absent from backups made before 3.5.0-r1 */
+    forkVersion?: string;
   };
   database: {
     pgVersion: string;
@@ -4108,6 +4146,7 @@ export interface BackupMetadata {
 
 export type RestorePhase =
   | 'validating'
+  /** No longer sent; kept for clients that still name it. */
   | 'creating_restore_point'
   | 'shutting_down'
   | 'restoring_database'
@@ -4120,7 +4159,6 @@ export type RestorePhase =
 /** Ordered restore phases (excludes 'failed') for progress UI rendering. */
 export const RESTORE_PHASES: Exclude<RestorePhase, 'failed'>[] = [
   'validating',
-  'creating_restore_point',
   'shutting_down',
   'restoring_database',
   'running_migrations',
@@ -4136,6 +4174,29 @@ export interface RestoreProgress {
   error?: string;
   /** When phase is 'failed', indicates which phase the failure occurred in. */
   failedAtPhase?: Exclude<RestorePhase, 'failed'>;
+  /** Set once a failed restore has been undone. Without it nothing is known about the data yet. */
+  dataUnchanged?: boolean;
+}
+
+/** How the last restore ended, kept until the next one starts. */
+export interface LastRestore {
+  at: string;
+  backupCreatedAt: string;
+  /** Tracearr version that made the backup. */
+  backupVersion: string;
+  outcome: 'restored' | 'failed';
+  reason: string | null;
+  /**
+   * The database with the data from before the restore, when it held more than Tracearr's own
+   * schemas or the backup lacks plays.
+   */
+  keptDatabase: string | null;
+  /** Databases that restores before this one kept and that are still there. */
+  alsoKept?: string[];
+  /** The owner has closed the notice about it. */
+  dismissed?: boolean;
+  /** Only when the backup clearly holds fewer plays than its metadata lists. */
+  incomplete?: { plays: number; listed: number };
 }
 
 export type BackupType = 'manual' | 'scheduled' | 'uploaded';

@@ -56,7 +56,8 @@
     "connected": "Ansluten",
     "saving": "Sparar...",
     "dismissing": "Avfärdar ...",
-    "acknowledging": "Bekräftar..."
+    "acknowledging": "Bekräftar...",
+    "unreachable": ""
   },
   "playback": {
     "playing": "Spelar",
@@ -179,7 +180,9 @@
     "selectRow": "Välj rad",
     "pageOf": "",
     "pagination": "",
-    "goToPage": ""
+    "goToPage": "",
+    "sortedAscending": "",
+    "sortedDescending": ""
   },
   "filters": {
     "clearAll": "",
@@ -225,7 +228,7 @@
     "user_one": "{{count}} användare",
     "user_other": "{{count}} användare",
     "session_one": "",
-    "session_other": "{{count}} sessioner",
+    "session_other": "{{count, number}} sessioner",
     "download_one": "",
     "download_other": "",
     "stream_one": "{{count}} ström",
@@ -278,6 +281,7 @@
     "noSessionsFound": "Inga sessioner hittades",
     "noUserData": "Inga användardata tillgängliga",
     "noPlayData": "",
+    "nothingPlayedInRange": "",
     "noLocationData": ""
   },
   "confirmations": {

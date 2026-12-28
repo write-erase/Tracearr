@@ -1,5 +1,73 @@
 # Tracearr Fork Information
 
+## December 28, 2026 — Release v3.5.0-r1
+
+Built on Connor's 3.5.0, released today, which #117 merged. Since 3.4.0-r1:
+
+- A restore loads the backup beside the live data and swaps it in once it is complete. A restore
+  that fails leaves the live data as it was. The fork's own migration records come along (#117).
+- With four or more servers, the dashboard and library pages list them by name in a table.
+  Dispatcharr and Channels DVR are in it, with the machine's CPU or RAM where they report none of
+  their own (#117), and a note above the live stats names those servers (#119).
+- The image ships a smaller world map. Existing installs download the full one, about 540 MB, once
+  after the update, unless the standard map is picked in Settings → General → Behavior (#117).
+- Library pages show only the servers you selected, and session details include the channel and the
+  Dispatcharr playback type (#117).
+- Backups show the fork's version, such as `3.4.0-r1` instead of `3.4.0` (#118).
+- The README says that Channels DVR streams can be stopped on TV devices, and not in the Channels
+  app on an iPhone or a Mac (#119).
+
+There are no new database migrations since 3.4.0-r1. The full test suite passed, with the restore
+tests on the oldest and newest supported databases. The dashboard, live stats, library pages,
+backups and stopping Dispatcharr and Channels DVR streams were checked on a dev image. The README's
+pinned example is `3.5.0-r1`.
+
+## December 28, 2026 — Connor's 3.5.0 merged
+
+This brings in Connor's 3.5.0 (`59f2db01`), 82 commits after 3.4.0. There are no database
+migrations. Connor's notes list the changes, which include a new restore, one live stats request for
+all servers, a table for four or more servers on the dashboard and library pages, and new server
+colors.
+
+A restore now loads the backup into a database beside the live one and swaps it in once it is
+whole. The fork's migration ledger lives in its own `tracearr_fork` schema, which the backup holds
+and the restored database brings along. The restore counts that schema as Tracearr's own, so it
+does not keep the old database only because of it. After the swap the restore runs both the
+upstream and the fork migrations, and backups still record the fork's migration count.
+
+The live stats on the dashboard moved into their own section. A Dispatcharr server still shows the
+section from the start while it waits for its metrics plugin, and its bandwidth chart or column
+waits for the plugin's first sample. With several servers selected, Dispatcharr and Channels DVR
+draw the machine's CPU or RAM when they report none of their own, as before. The line, the list
+below it and the server table then use the machine's figure, and the line and the list say
+"(System)" after the name.
+
+Connor's note above the live stats says CPU and RAM are the program's, not the machine's. The fork
+adds which servers that is not true for, such as "Channels DVR (CPU)". Opening a server's row in
+the table draws its own charts from what it reported, so the machine's CPU stays labeled System.
+
+The live charts keep the fork's 11px legend, and its names flow on and wrap. Connor now hides the
+legend when several servers are selected, since the list below the chart names them.
+
+Connor's library sync can now compare counts with the media server and look up single items by id.
+Channels DVR and Dispatcharr answer that they need neither. A Channels DVR sync is still a full scan
+every time, which also notices deleted recordings.
+
+Library pages still leave out servers that have no media library. They now also list only the
+servers you selected, where the fork used to hand them every library server. The Dispatcharr and
+Channels DVR cards keep their row on the dashboard.
+
+The session details request now also returns the channel and the Dispatcharr playback kind, as the
+History list does.
+
+Backups show the version that made them the way the fork numbers it, such as `3.4.0-r1` instead of
+`3.4.0`. Backups from release images made before this get it from the image tag they recorded. The
+check that a backup is not too new still compares Connor's versions.
+
+The fork's workflow for basemap releases is removed, as the fork has no basemap releases of its own.
+The Docker images take Connor's description, which names tofa and Silo, with the fork's vendor
+label.
+
 ## December 23, 2026 — Release v3.4.0-r1
 
 Built on Connor's 3.4.0, released today, which #114 merged. Since 3.3.3-r1:

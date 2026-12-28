@@ -21,7 +21,7 @@ import { playbackBadge } from '@/lib/playbackBadge';
 import { useEstimatedProgress } from '@/hooks/useEstimatedProgress';
 import { useAuth } from '@/hooks/useAuth';
 import { useServer } from '@/hooks/useServer';
-import { ServerColorAccent } from '@/components/server';
+import { ServerColorAccent, ServerName } from '@/components/server';
 import { TerminateSessionDialog } from './TerminateSessionDialog';
 import { DeviceBrandIcon } from './DeviceBrandIcon';
 import { DeviceTypeIcon } from './DeviceTypeIcon';
@@ -311,7 +311,7 @@ export function NowPlayingCard({ session, onClick }: NowPlayingCardProps) {
                 </span>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-0.5">
                 {isDispatcharrCatchup && (
                   <div
                     className="focus:ring-ring inline-flex h-6 w-6 items-center justify-center rounded-full border border-transparent bg-blue-500/15 p-0 text-xs font-semibold text-blue-600 transition-colors focus:ring-2 focus:ring-offset-2 focus:outline-none dark:text-blue-400"
@@ -486,12 +486,13 @@ export function NowPlayingCard({ session, onClick }: NowPlayingCardProps) {
 
         {/* Location/Quality footer */}
         <div className="bg-muted/50 text-muted-foreground relative flex items-center justify-between gap-2 border-t px-4 py-2 text-xs">
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-3">
+            {/* A long name gives way before the location does. On a phone its button takes in the
+                footer's lower edge and the room above, since the card cuts off the rest. */}
             {isMultiServer && session.server && (
-              <>
-                <span className="shrink-0">{session.server.name}</span>
-                <span className="text-muted-foreground/50">·</span>
-              </>
+              <span className="flex shrink-0 has-[button]:-my-0.5 has-[button]:min-w-24 has-[button]:shrink-[9] max-md:has-[button]:my-0 max-md:[&_button]:-mt-5 max-md:[&_button]:-mb-2 max-md:[&_button]:items-end max-md:[&_button]:pb-2">
+                <ServerName label plain server={{ name: session.server.name, color: null }} />
+              </span>
             )}
             <span className="truncate">
               {formatLocationCompact(session.geoCity, session.geoRegion, session.geoCountry) ??

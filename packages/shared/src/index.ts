@@ -107,12 +107,19 @@ export type {
   BandwidthDevice,
   BandwidthSample,
   ServerLiveStats,
+  LiveStatsState,
+  LiveStatsStatus,
+  ServerLiveReadings,
+  ServersLiveStats,
   // Settings
   Settings,
   SettingsResponse,
   LoginMethods,
   UnitSystem,
   ImageCacheStatus,
+  MapDetail,
+  MapDetailStatus,
+  MapDownloadError,
   StorageMountKey,
   StorageMountIssue,
   StorageWarning,
@@ -217,6 +224,7 @@ export type {
   BackupMetadata,
   RestorePhase,
   RestoreProgress,
+  LastRestore,
   BackupType,
   BackupListItem,
   BackupScheduleType,
@@ -287,10 +295,6 @@ export type {
   RecentlyUpdatedShelfRow,
   MostPopularShelfRow,
   DeadWeightRow,
-  ShelvesKpiWatchedInPeriod,
-  ShelvesKpiNewlyAdded,
-  ShelvesKpiDeadWeight,
-  ShelvesKpis,
   ShelvesResponseMeta,
   AlbumShelfRow,
   ShelvesResponse,
@@ -911,6 +915,7 @@ export {
   SESSION_WRITE_RETRY,
   SERVER_STATS_CONFIG,
   liveStatsRetentionSeconds,
+  LIVE_STATS_STALE_SECONDS,
   BANDWIDTH_STATS_CONFIG,
   // SSE
   SSE_CONFIG,
@@ -981,6 +986,7 @@ export { LOCATION_LIST_PEOPLE } from './types.js';
 
 // Backup constants
 export { RESTORE_PHASES } from './types.js';
+export { pickRestoreVersion } from './restoreVersions.js';
 
 // Violation utilities
 export {
@@ -1155,6 +1161,7 @@ export {
 } from './releaseVersion.js';
 
 // Dev image versions (fork)
+export { backupDisplayVersion } from './backupVersion.js';
 export { parseForkDevVersion, type ParsedForkDevVersion } from './forkDevVersion.js';
 
 // Release notes

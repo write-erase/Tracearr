@@ -9,9 +9,20 @@
  * 5. Report progress via callback for real-time updates
  */
 
-import { eq, and, inArray, notInArray, or, sql, gte, lt, isNull } from 'drizzle-orm';
+import {
+  eq,
+  and,
+  desc,
+  inArray,
+  notInArray,
+  or,
+  sql,
+  gte,
+  lt,
+  isNull,
+  type SQL,
+} from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { latestSnapshotFor } from '../db/librarySnapshots.js';
 import {
   servers,
   libraryItems,
@@ -27,12 +38,16 @@ import {
 import {
   FullSyncRequiredError,
   INCREMENTAL_CAP_RATIO,
+  LIBRARY_LEVELS,
   NOT_NEEDED,
   type LibraryChangeFeed,
+  type LibraryCounts,
+  type LibraryLevel,
   type NotNeeded,
   type SyncCursor,
 } from './mediaServer/types.js';
 import { resolveMediaBatch, reconcileMediaDuplicates } from './library/mediaResolutionService.js';
+import { fromExcluded, outdatedByExcluded, ratingKeysToWrite } from './library/changedItems.js';
 import { parentArtFor, posterOf } from './library/posterArt.js';
 import {
   MEDIA_ANNOUNCE_CAP,
@@ -79,6 +94,8 @@ import {
   resolutionRankSql,
 } from '../utils/resolutionBuckets.js';
 import { getHeavyOpsStatus } from '../jobs/heavyOpsLock.js';
+import { isUnavailable } from '../utils/http.js';
+import { paceAfter, restAfterAnswer } from '../utils/pacing.js';
 import { sanitizeText, scrubStringFields } from '../utils/sanitizeText.js';
 import {
   getImportedHistoryLinkState,
@@ -97,7 +114,8 @@ import type { Redis } from 'ioredis';
 const BATCH_SIZE = Math.min(1000, Math.max(50, Number(process.env.LIBRARY_SYNC_PAGE_SIZE) || 200));
 const BATCH_DELAY_MS = 150;
 const BATCH_DELAY_MS_INCREMENTAL = 50;
-const SYNC_SAFETY_MARGIN_MS = 5 * 60 * 1000; // 5 minutes
+/** Taken off the time a sync started listing, to allow for a media server whose clock runs behind. */
+const SYNC_SAFETY_MARGIN_MS = 5 * 60 * 1000;
 export const SYNC_STATE_TTL = 30 * 24 * 60 * 60; // 30 days in seconds
 
 /**
@@ -111,13 +129,21 @@ export const SYNC_STATE_TTL = 30 * 24 * 60 * 60; // 30 days in seconds
 const FULL_SCAN_MAX_AGE_MS = 84 * 60 * 60 * 1000;
 
 /**
- * Cooldown for the count-mismatch drift checks (overcount pre-check and
- * undercount escalation). Each costs a COUNT over library_items; during a 30s
- * event-sync burst that's pure overhead, and drift caught 15 minutes later is
- * caught just as well. lastSyncedAt is stored minus SYNC_SAFETY_MARGIN_MS, so
- * the effective gap between checks is about 10 minutes.
+ * Cooldown for the count-mismatch drift checks (overcount pre-check, undercount
+ * escalation, and settleCounts for a library where nothing else moved). Each
+ * costs a COUNT over library_items; during a 30s event-sync burst that's pure
+ * overhead, and drift caught 10 minutes later is caught just as well.
+ * Measured from the end of the last sync: a full scan can outlast the cooldown,
+ * and drift it could not resolve would start the next one right behind it.
  */
-const COUNT_CHECK_MIN_INTERVAL_MS = 15 * 60 * 1000;
+const COUNT_CHECK_MIN_INTERVAL_MS = 10 * 60 * 1000;
+
+/**
+ * Least time between two listings of a library's keys. Whatever keeps the counts apart, be it a
+ * lookup the server cannot answer or additions it dates in the past, a burst of syncs must not
+ * list hundreds of thousands of keys each time.
+ */
+const KEY_LISTING_COOLDOWN_SECONDS = 15 * 60;
 
 /**
  * Floor between full snapshot rebuilds per library. The rebuild is a GROUP BY
@@ -159,6 +185,8 @@ function isComingSoonPlaceholder(item: MediaLibraryItem): boolean {
  * checked before the incremental sync runs; undercount is checked after,
  * since ordinary library growth also leaves the local count behind the
  * server's until the sync catches it up. Whichever tolerance is larger wins.
+ * A server that counts every level (countLibrary) is held to exact counts
+ * instead - see settleCounts.
  */
 const COUNT_MISMATCH_MIN_TOLERANCE = 3;
 const COUNT_MISMATCH_RATIO = 0.01;
@@ -169,6 +197,20 @@ const MUSIC_LIBRARY_TYPES = new Set(['music', 'artist']);
 
 /** Sections whose items are their own leaves - Plex serves /allLeaves from the same listing as /all, so a leaf fetch returns every item twice. Plex says 'movie', JF/Emby say 'movies'. */
 const FLAT_LIBRARY_TYPES = new Set(['movie', 'movies']);
+
+/** Which library_items rows sit at the level */
+function storedLevelCondition(level: LibraryLevel): SQL {
+  switch (level) {
+    case 'items':
+      return sql`media_type NOT IN ('episode', 'track', 'season', 'album')`;
+    case 'containers':
+      return sql`media_type IN ('season', 'album')`;
+    case 'leaves':
+      return sql`media_type IN ('episode', 'track')`;
+    default:
+      return assertNever(level);
+  }
+}
 
 /**
  * Bump a server type's version when its listing query changes shape. A library
@@ -383,6 +425,8 @@ export function _resetReconcileThrottleForTests(): void {
   reconcilePending = false;
 }
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 let redisClient: Redis | null = null;
 
 /**
@@ -428,6 +472,8 @@ export interface SyncResult {
   itemsRemoved: number;
   itemsSkipped: number; // items dropped because the upstream parser produced an empty ratingKey
   snapshotId: string | null; // null when snapshot skipped due to incomplete sync
+  /** The library's row count moved since the last sync, by this run or a removal event before it */
+  rowCountChanged?: boolean;
 }
 
 /**
@@ -468,22 +514,109 @@ export class LibrariesFailedError extends Error {
 export type OnProgressCallback = (progress: LibrarySyncProgress) => void;
 
 /**
- * Rate limit between pages. The page's own fetch and write count toward the
- * pause, so a server slower than the pause is not made to wait twice.
+ * The library's snapshots of the current day, in UTC as library_stats_daily and the chunks have
+ * their days, whatever the time zone of the server.
  */
-function paceAfter(pageStartedAt: number, pauseMs: number): Promise<void> {
-  const remainingMs = pauseMs - (Date.now() - pageStartedAt);
-  return remainingMs > 0
-    ? new Promise((resolve) => setTimeout(resolve, remainingMs))
-    : Promise.resolve();
+function snapshotsOfToday(serverId: string, libraryId: string): SQL | undefined {
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const tomorrow = new Date(today);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return and(
+    eq(librarySnapshots.serverId, serverId),
+    eq(librarySnapshots.libraryId, libraryId),
+    gte(librarySnapshots.snapshotTime, today),
+    lt(librarySnapshots.snapshotTime, tomorrow)
+  );
 }
 
 /**
- * Library Sync Service
- *
- * Handles fetching library items from media servers, persisting to database,
- * creating snapshots with quality statistics, and detecting delta changes.
+ * What the server counted and what our rows counted at each level when a sync last left them
+ * settled. The two can differ for good, as for a coming-soon placeholder we never store.
  */
+interface SettledCounts {
+  server: LibraryCounts;
+  stored: LibraryCounts;
+}
+
+function sumCounts(counts: LibraryCounts): number {
+  return LIBRARY_LEVELS.reduce((sum, level) => sum + counts[level], 0);
+}
+
+function sameCounts(a: LibraryCounts, b: LibraryCounts): boolean {
+  return LIBRARY_LEVELS.every((level) => a[level] === b[level]);
+}
+
+/** Levels where the server and our rows differ by anything but the difference last settled on. */
+function unsettledLevels(now: SettledCounts, settled: SettledCounts | null): LibraryLevel[] {
+  const gap = (counts: SettledCounts, level: LibraryLevel) =>
+    counts.server[level] - counts.stored[level];
+  return LIBRARY_LEVELS.filter((level) => gap(now, level) !== (settled ? gap(settled, level) : 0));
+}
+
+/** Reading changed items one page at a time stops paying off past a share of the library. */
+function isOverCap(changed: number, held: number): boolean {
+  const cap = Math.floor(held * INCREMENTAL_CAP_RATIO);
+  return cap > 0 && changed > cap;
+}
+
+function requireUnderCap(changed: number, held: number): void {
+  if (isOverCap(changed, held)) {
+    const cap = Math.floor(held * INCREMENTAL_CAP_RATIO);
+    throw new FullSyncRequiredError(`${changed} of ${held} items to read (cap: ${cap})`);
+  }
+}
+
+/**
+ * Whether the server's client builds changed seasons from the episodes added since the cursor,
+ * so that their dates say nothing about the older episodes. The others date a season themselves.
+ */
+function datesSeasonsByNewEpisodes(serverType: ServerType): boolean {
+  switch (serverType) {
+    case 'silo':
+      return true;
+    case 'plex':
+    case 'jellyfin':
+    case 'emby':
+    case 'tofa':
+    case 'dispatcharr':
+    case 'channels_dvr':
+      return false;
+    default:
+      return assertNever(serverType);
+  }
+}
+
+/**
+ * Whether the server's client counts a library some other way than by its listing, so that the
+ * number can be wrong while the listing is right. The others take it from the listing itself.
+ */
+function countsApartFromListing(serverType: ServerType): boolean {
+  switch (serverType) {
+    case 'silo':
+      return true;
+    case 'plex':
+    case 'jellyfin':
+    case 'emby':
+    case 'tofa':
+    case 'dispatcharr':
+    case 'channels_dvr':
+      return false;
+    default:
+      return assertNever(serverType);
+  }
+}
+
+/** What changed on the server since the cursor */
+interface LibraryChanges {
+  items: MediaLibraryItem[];
+  /** Changed entries as the server counts them, so a tofa show that comes with its episodes is one */
+  count: number;
+  feed: LibraryChangeFeed | NotNeeded;
+  /** False when a listing failed, so the next sync has to ask from the same cursor again */
+  complete: boolean;
+}
+
 /** Everything one library's sync needs; the ids alone were a twelve-argument call. */
 interface LibrarySyncArgs {
   serverId: string;
@@ -501,6 +634,12 @@ interface LibrarySyncArgs {
   mediaRun: MediaAnnounceRun;
 }
 
+/**
+ * Library Sync Service
+ *
+ * Handles fetching library items from media servers, persisting to database,
+ * creating snapshots with quality statistics, and detecting delta changes.
+ */
 export class LibrarySyncService {
   // Snapshot-rebuild throttle, per library. In-process is enough: the Redis
   // leader lease means one instance runs syncs, and a restart just allows one
@@ -694,7 +833,7 @@ export class LibrarySyncService {
       );
     }
 
-    // Clean up items and snapshots for libraries that no longer exist on the server.
+    // Clean up items of libraries that no longer exist on the server.
     // Skip when server reports 0 libraries (e.g., during restart) to avoid deleting all data.
     if (libraries.length > 0) {
       const currentLibraryIds = new Set(libraries.map((lib) => lib.id));
@@ -824,15 +963,12 @@ export class LibrarySyncService {
       triggeredBy,
       mediaRun,
     } = args;
+    const library = { id: libraryId, name: libraryName, type: libraryType };
     // Music skips the undercount check only - overcount stays on since it's structurally safe there.
     const isMusicLibrary = MUSIC_LIBRARY_TYPES.has(libraryType.toLowerCase());
 
-    // Fetch total count first
-    const { totalCount } = await client.getLibraryItems(libraryId, {
-      offset: 0,
-      limit: 1,
-      libraryType,
-    });
+    // The next incremental sync picks up here, so a change made while this one runs is read again
+    const listedFrom = new Date();
 
     // Load sync state from Redis
     const syncState = await this.getSyncState(serverId, libraryId);
@@ -843,6 +979,40 @@ export class LibrarySyncService {
       syncState.lastSyncedAt
     );
 
+    const fullScanDue =
+      syncState.lastFullScanAt !== null &&
+      Date.now() - syncState.lastFullScanAt.getTime() >= FULL_SCAN_MAX_AGE_MS;
+    const scanQueryChanged = syncState.scanVersion !== libraryScanVersionFor(serverType);
+    const scanDecided =
+      triggeredBy === 'manual' ||
+      fullScanDue ||
+      scanQueryChanged ||
+      cursor === null ||
+      syncState.lastItemCount === null;
+
+    const serverCounts = await client.countLibrary(library);
+    const readTotal = async (countOnly?: true): Promise<number> => {
+      const page = { offset: 0, limit: 1, libraryType, ...(countOnly && { countOnly }) };
+      return (await client.getLibraryItems(libraryId, page)).totalCount;
+    };
+    let totalIsListed =
+      scanDecided || serverCounts !== NOT_NEEDED || !countsApartFromListing(serverType);
+    let totalCount =
+      serverCounts === NOT_NEEDED
+        ? await readTotal(totalIsListed ? undefined : true)
+        : serverCounts.items;
+    // A count alone starts no full scan: the total is read from the listing the scan would use
+    const useListedTotal = async () => {
+      if (!totalIsListed) totalCount = await readTotal();
+      totalIsListed = true;
+    };
+    const holdsForListing = async (mismatch: () => boolean | Promise<boolean>) => {
+      if (!(await mismatch())) return false;
+      if (totalIsListed) return true;
+      await useListedTotal();
+      return mismatch();
+    };
+
     // Decided once per library, before any page is upserted: a paged first sync
     // must not start announcing on page two.
     const announce = await createMediaAnnounce({
@@ -852,40 +1022,36 @@ export class LibrarySyncService {
     });
 
     // Overcount-only pre-sync check (see COUNT_MISMATCH_* doc comment above).
-    // Cooled down: a null countTolerance also disables the undercount checks
+    // Cooled down: a null localActiveCount also disables the undercount checks
     // downstream for this run, so during an event-sync burst the drift checks
     // run at most once per COUNT_CHECK_MIN_INTERVAL_MS instead of per sync.
-    let overcountMismatch = false;
     let localActiveCount: number | null = null;
-    let countTolerance: number | null = null;
+    const countTolerance = () =>
+      Math.max(COUNT_MISMATCH_MIN_TOLERANCE, Math.ceil(totalCount * COUNT_MISMATCH_RATIO));
     const countCheckDue =
-      syncState.lastSyncedAt === null ||
-      Date.now() - syncState.lastSyncedAt.getTime() >= COUNT_CHECK_MIN_INTERVAL_MS;
-    if (triggeredBy !== 'manual' && syncState.lastSyncedAt !== null && countCheckDue) {
-      localActiveCount = await this.getActiveItemCount(serverId, libraryId);
-      countTolerance = Math.max(
-        COUNT_MISMATCH_MIN_TOLERANCE,
-        Math.ceil(totalCount * COUNT_MISMATCH_RATIO)
-      );
-      overcountMismatch = localActiveCount - totalCount > countTolerance;
+      syncState.finishedAt === null ||
+      Date.now() - syncState.finishedAt.getTime() >= COUNT_CHECK_MIN_INTERVAL_MS;
+    if (
+      serverCounts === NOT_NEEDED &&
+      triggeredBy !== 'manual' &&
+      syncState.lastSyncedAt !== null &&
+      countCheckDue
+    ) {
+      localActiveCount = (await this.countStoredItems(serverId, libraryId)).items;
     }
+    const belowLastCount = () =>
+      serverCounts === NOT_NEEDED && totalCount < (syncState.lastItemCount ?? 0);
+    const countDropped = await holdsForListing(belowLastCount);
+    const overcountMismatch = await holdsForListing(
+      () => localActiveCount !== null && localActiveCount - totalCount > countTolerance()
+    );
 
-    // Decision tree: incremental only when we have prior state, count hasn't dropped, and not manual
-    const fullScanDue =
-      syncState.lastFullScanAt !== null &&
-      Date.now() - syncState.lastFullScanAt.getTime() >= FULL_SCAN_MAX_AGE_MS;
-    const scanQueryChanged = syncState.scanVersion !== libraryScanVersionFor(serverType);
     // Rows this scan inserts are ones the old listing query skipped. They take the
     // server's added date so the newsletter and media.added do not report them as new.
     const firstSeenFromAdded = scanQueryChanged && syncState.lastSyncedAt !== null;
-    const forceFullScan =
-      triggeredBy === 'manual' || fullScanDue || overcountMismatch || scanQueryChanged;
-
-    const isIncremental =
-      cursor !== null &&
-      syncState.lastItemCount !== null &&
-      totalCount >= syncState.lastItemCount &&
-      !forceFullScan;
+    // Decision tree: incremental only when we have prior state and not manual. A count that dropped
+    // needs a full scan too, unless the server counts every level and settleCounts can look it up.
+    const isIncremental = cursor !== null && !scanDecided && !countDropped && !overcountMismatch;
 
     if (isIncremental) {
       console.log(
@@ -902,11 +1068,11 @@ export class LibrarySyncService {
           ? 'items removed'
           : overcountMismatch
             ? `local active count exceeds server total (local ${localActiveCount} vs server ${totalCount})`
-            : forceFullScan && triggeredBy === 'manual'
+            : triggeredBy === 'manual'
               ? 'manual trigger'
               : scanQueryChanged
                 ? 'listing query changed since the last full scan'
-                : forceFullScan
+                : fullScanDue
                   ? `periodic full scan (last full scan ${fullScanAgeHours}h ago)`
                   : 'unknown';
       console.log(`[LibrarySync] Full sync for ${libraryName}: ${reason}`);
@@ -934,111 +1100,23 @@ export class LibrarySyncService {
     // =========================================================================
     if (isIncremental) {
       try {
-        const {
-          items: newItems,
-          totalCount: incrementalCount,
-          feed,
-        } = await client.getLibraryItemsSince(libraryId, cursor, { libraryType });
-        const nextRevision = feed === NOT_NEEDED ? undefined : feed.revision;
+        const changes = await this.readChanges(
+          client,
+          serverId,
+          library,
+          cursor,
+          serverCounts,
+          totalCount
+        );
+        const { items: changedItems, feed } = changes;
 
-        // Check for new episodes/tracks independently — new episodes can arrive
-        // for shows that were added months ago (no new Series in the result).
-        let newLeaves: MediaLibraryItem[] = [];
-        if (!FLAT_LIBRARY_TYPES.has(libraryType.toLowerCase())) {
-          try {
-            const leaves = await client.getLibraryLeavesSince(libraryId, cursor);
-            if (leaves !== NOT_NEEDED) newLeaves = leaves.items;
-          } catch (leafErr) {
-            console.warn(
-              `[LibrarySync] Incremental leaf fetch failed for ${libraryName}, skipping leaves:`,
-              leafErr
-            );
-          }
-        }
-
-        let newContainers: MediaLibraryItem[] = [];
-        const sectionType = libraryType.toLowerCase();
-        const fetchContainersSince =
-          sectionType === 'show'
-            ? client.getLibrarySeasonsSince.bind(client)
-            : sectionType === 'artist'
-              ? client.getLibraryAlbumsSince.bind(client)
-              : undefined;
-        if (fetchContainersSince) {
-          try {
-            const containers = await fetchContainersSince(libraryId, cursor);
-            if (containers !== NOT_NEEDED) newContainers = containers.items;
-          } catch (containerErr) {
-            console.warn(
-              `[LibrarySync] Incremental season/album fetch failed for ${libraryName}, skipping them:`,
-              containerErr
-            );
-          }
-        }
-
-        if (
-          incrementalCount === 0 &&
-          newLeaves.length === 0 &&
-          newContainers.length === 0 &&
-          (feed === NOT_NEEDED || feed.deletedIds.length === 0) &&
-          totalCount === syncState.lastItemCount
-        ) {
-          if (
-            !isMusicLibrary &&
-            countTolerance !== null &&
-            (await this.hasUndercountMismatch(
-              serverId,
-              libraryId,
-              totalCount,
-              countTolerance,
-              syncState.acceptedShortfall
-            ))
-          ) {
-            console.log(
-              `[LibrarySync] ${libraryName}: no changes reported but local active count is still below server total, escalating to full scan`
-            );
-            throw new Error('UNDERCOUNT_MISMATCH');
-          }
-          console.log(`[LibrarySync] ${libraryName}: no changes since last sync, skipping`);
-          const snapshot = await this.copyLastSnapshot(serverId, libraryId);
-          await this.saveSyncState(
-            serverId,
-            libraryId,
-            serverType,
-            totalCount,
-            { at: syncState.lastFullScanAt ?? new Date() },
-            undefined,
-            nextRevision
-          );
-          return {
-            serverId,
-            libraryId,
-            libraryName,
-            itemsProcessed: 0,
-            itemsAdded: 0,
-            itemsRemoved: 0,
-            itemsSkipped: 0,
-            snapshotId: snapshot?.id ?? null,
-          };
-        }
-
-        // Cap check: if too many items were returned, fall through to full scan
-        // which also handles orphan detection. Changed entries count as the server counts
-        // them, so a tofa show that comes with its episodes counts once.
-        const incrementalCap = Math.floor(totalCount * INCREMENTAL_CAP_RATIO);
-        const totalIncrementalItems = incrementalCount + newLeaves.length + newContainers.length;
-
-        if (incrementalCap > 0 && totalIncrementalItems > incrementalCap) {
-          console.log(
-            `[LibrarySync] Incremental returned ${totalIncrementalItems} items (cap: ${incrementalCap}), falling back to full scan`
-          );
-          throw new Error('CAP_EXCEEDED');
-        }
-
-        const allItems = [...newItems, ...newContainers, ...newLeaves];
-        const { skippedEmpty: totalSkippedEmpty, placeholderParents } =
-          await this.upsertIncremental(serverId, libraryId, allItems, touchedMediaIds, announce);
-
+        const { skippedEmpty, placeholderParents } = await this.upsertIncremental(
+          serverId,
+          libraryId,
+          changedItems,
+          touchedMediaIds,
+          announce
+        );
         await this.dropPlaceholderContainers(
           serverId,
           libraryId,
@@ -1048,44 +1126,87 @@ export class LibrarySyncService {
         );
 
         const goneKeys =
-          feed === NOT_NEEDED ? [] : await this.keysGoneSince(serverId, libraryId, feed, allItems);
+          feed === NOT_NEEDED
+            ? []
+            : await this.keysGoneSince(serverId, libraryId, feed, changedItems);
         await this.markItemsRemoved(serverId, libraryId, goneKeys, touchedMediaIds);
-        const itemsRemoved =
+        let itemsRemoved =
           goneKeys.length +
           (feed === NOT_NEEDED
             ? await this.retireReplacedCopies(
                 client,
                 serverId,
-                { id: libraryId, name: libraryName, type: libraryType },
-                allItems.map((item) => item.ratingKey),
+                library,
+                changedItems.map((item) => item.ratingKey),
                 touchedMediaIds
               )
             : 0);
 
         // Post-sync undercount check, so ordinary growth isn't mistaken for a wrong tombstone.
-        if (
+        const undercounted =
           !isMusicLibrary &&
-          countTolerance !== null &&
-          (await this.hasUndercountMismatch(
-            serverId,
-            libraryId,
-            totalCount,
-            countTolerance,
-            syncState.acceptedShortfall
-          ))
-        ) {
-          console.log(
-            `[LibrarySync] ${libraryName}: local active count still below server total after incremental sync, escalating to full scan`
-          );
-          throw new Error('UNDERCOUNT_MISMATCH');
+          localActiveCount !== null &&
+          (await holdsForListing(() =>
+            this.hasUndercountMismatch(
+              serverId,
+              libraryId,
+              totalCount,
+              countTolerance(),
+              syncState.acceptedShortfall
+            )
+          ));
+        if (undercounted) {
+          throw new FullSyncRequiredError('Local active count still below the server total');
         }
+        // The listing can also show that titles are gone, which the count had hidden
+        if (belowLastCount()) throw new FullSyncRequiredError('Items removed');
 
-        // Snapshot rebuild is local DB work — don't let failures trigger a full
+        let itemsRead = changedItems.length;
+        let settled: SettledCounts | undefined;
+        const countsMayDiffer =
+          serverCounts !== NOT_NEEDED &&
+          (changes.count > 0 ||
+            countCheckDue ||
+            !syncState.settled ||
+            !sameCounts(serverCounts, syncState.settled.server));
+        if (countsMayDiffer && changes.complete) {
+          const outcome = await this.settleCounts({
+            client,
+            serverId,
+            library,
+            serverCounts,
+            lastSettled: syncState.settled,
+            touchedMediaIds,
+            announce,
+          });
+          settled = outcome.counts;
+          itemsRead += outcome.added;
+          itemsRemoved += outcome.removed;
+        }
+        const rowCountChanged =
+          settled !== undefined &&
+          syncState.settled !== null &&
+          sumCounts(settled.stored) !== sumCounts(syncState.settled.stored);
+
+        const unchanged =
+          changes.count === 0 &&
+          itemsRead === 0 &&
+          itemsRemoved === 0 &&
+          (feed === NOT_NEEDED || feed.deletedIds.length === 0) &&
+          totalCount === syncState.lastItemCount &&
+          !rowCountChanged;
+
+        if (unchanged) {
+          console.log(`[LibrarySync] ${libraryName}: no changes since last sync, skipping`);
+        }
+        // Snapshot rebuild is local DB work, so its failure must not trigger a full
         // scan. Throttled during event bursts; null just means the trailing
         // timer (or the next eligible sync) owns the rebuild.
         let snapshot: { id: string } | null = null;
         try {
-          snapshot = await this.maybeRebuildSnapshot(serverId, libraryId);
+          snapshot = unchanged
+            ? await this.ensureTodaysSnapshot(serverId, libraryId)
+            : await this.maybeRebuildSnapshot(serverId, libraryId);
         } catch (snapshotError) {
           console.warn(
             `[LibrarySync] Failed to rebuild snapshot for ${libraryName} (items were upserted OK):`,
@@ -1093,48 +1214,55 @@ export class LibrarySyncService {
           );
         }
 
-        await this.saveSyncState(
-          serverId,
-          libraryId,
-          serverType,
-          totalCount,
-          { at: syncState.lastFullScanAt ?? new Date() },
-          undefined,
-          nextRevision
-        );
+        if (changes.complete) {
+          let itemCount = totalCount;
+          if (!totalIsListed && totalCount !== syncState.lastItemCount) {
+            // The next sync looks for a drop from this number, so one far from the rows is not kept
+            const { items: stored } = await this.countStoredItems(serverId, libraryId);
+            const expected = stored + syncState.acceptedShortfall;
+            if (Math.abs(totalCount - expected) > countTolerance()) itemCount = expected;
+          }
+          await this.saveSyncState(serverId, libraryId, serverType, {
+            listedFrom,
+            itemCount,
+            fullScan: { at: syncState.lastFullScanAt ?? new Date() },
+            settled,
+            revision: feed === NOT_NEEDED ? undefined : feed.revision,
+          });
+        }
 
         return {
           serverId,
           libraryId,
           libraryName,
-          itemsProcessed: allItems.length,
-          itemsAdded: allItems.length,
+          itemsProcessed: itemsRead,
+          itemsAdded: itemsRead,
           itemsRemoved,
-          itemsSkipped: totalSkippedEmpty,
+          itemsSkipped: skippedEmpty,
           snapshotId: snapshot?.id ?? null,
+          rowCountChanged,
         };
       } catch (error) {
-        const isCap = error instanceof Error && error.message === 'CAP_EXCEEDED';
-        const isUndercount = error instanceof Error && error.message === 'UNDERCOUNT_MISMATCH';
-        const isFullSyncRequired = error instanceof FullSyncRequiredError;
-        const msg = isCap
-          ? `Incremental sync exceeded cap for ${libraryName}, using full scan`
-          : isUndercount
-            ? `Local active count for ${libraryName} still below server total, using full scan`
-            : isFullSyncRequired
-              ? `${error.message}, using full scan for ${libraryName}`
-              : `Incremental fetch failed for ${libraryName}, falling back to full scan`;
-        if (isCap || isUndercount || isFullSyncRequired) {
-          console.warn(`[LibrarySync] ${msg}`);
+        if (error instanceof FullSyncRequiredError) {
+          console.warn(`[LibrarySync] ${error.message}, using full scan for ${libraryName}`);
+        } else if (serverCounts !== NOT_NEEDED && isUnavailable(error)) {
+          // Asking for counts and the few changes behind them is light, so a server too busy for
+          // that would fare worse with a full scan. The cursor has not moved, so the retry asks
+          // for the same changes.
+          throw error;
         } else {
-          console.warn(`[LibrarySync] ${msg}`, error);
+          console.warn(
+            `[LibrarySync] Incremental sync failed for ${libraryName}, falling back to full scan`,
+            error
+          );
         }
         // Fall through to full scan path below
+        await useListedTotal();
       }
     }
 
     // =========================================================================
-    // FULL SCAN PATH (original code, unchanged)
+    // FULL SCAN PATH
     // =========================================================================
 
     // Get previous item keys for delta detection
@@ -1164,12 +1292,13 @@ export class LibrarySyncService {
     let processedItems = 0;
 
     while (offset < totalCount) {
-      const pageStartedAt = Date.now();
+      const requestedAt = Date.now();
       const { items, rawCount } = await client.getLibraryItems(libraryId, {
         offset,
         limit: BATCH_SIZE,
         libraryType,
       });
+      const answeredAt = Date.now();
 
       // A page that's all extras parses to zero items even though the server page
       // was full, so the empty check must use rawCount, not the filtered items
@@ -1213,12 +1342,12 @@ export class LibrarySyncService {
       }
 
       if (offset < totalCount) {
-        await paceAfter(pageStartedAt, BATCH_DELAY_MS);
+        await restAfterAnswer(requestedAt, answeredAt, BATCH_DELAY_MS);
       }
     }
 
-    // Pages one of the follow-up listings below into the scan. A label turns on
-    // progress reporting for it.
+    // Pages one of the follow-up listings below into the scan and says how many items
+    // it holds. A label turns on progress reporting for it.
     const syncListing = async (
       fetchPage: (page: {
         offset: number;
@@ -1227,7 +1356,7 @@ export class LibrarySyncService {
         { items: MediaLibraryItem[]; totalCount: number; rawCount?: number } | NotNeeded
       >,
       label?: string
-    ): Promise<void> => {
+    ): Promise<number> => {
       if (label && onProgress) {
         onProgress({
           serverId,
@@ -1245,18 +1374,19 @@ export class LibrarySyncService {
       }
 
       const probe = await fetchPage({ offset: 0, limit: 1 });
-      if (probe === NOT_NEEDED) return;
+      if (probe === NOT_NEEDED) return 0;
       const listingCount = probe.totalCount;
 
       let listingOffset = 0;
       let listingProcessed = 0;
 
       while (listingOffset < listingCount) {
-        const pageStartedAt = Date.now();
+        const requestedAt = Date.now();
         const page = await fetchPage({
           offset: listingOffset,
           limit: BATCH_SIZE,
         });
+        const answeredAt = Date.now();
         if (page === NOT_NEEDED || (page.rawCount ?? page.items.length) === 0) break;
         const pageItems = page.items;
 
@@ -1295,25 +1425,33 @@ export class LibrarySyncService {
         }
 
         if (listingOffset < listingCount) {
-          await paceAfter(pageStartedAt, BATCH_DELAY_MS);
+          await restAfterAnswer(requestedAt, answeredAt, BATCH_DELAY_MS);
         }
       }
 
       processedItems += listingProcessed;
+      return listingCount;
     };
+    const listed: LibraryCounts = { items: totalCount, containers: 0, leaves: 0 };
 
     // For TV libraries (contains shows), also fetch all episodes and seasons
     const hasShows = (typeCounts.show ?? 0) > 0;
     if (hasShows) {
-      await syncListing((page) => client.getLibraryLeaves(libraryId, page), 'episodes');
-      await syncListing((page) => client.getLibrarySeasons(libraryId, page));
+      listed.leaves = await syncListing(
+        (page) => client.getLibraryLeaves(libraryId, page),
+        'episodes'
+      );
+      listed.containers = await syncListing((page) => client.getLibrarySeasons(libraryId, page));
     }
 
     // For music libraries (contains artists), also fetch all albums and tracks
     const hasArtists = (typeCounts.artist ?? 0) > 0;
     if (hasArtists) {
-      await syncListing((page) => client.getLibraryAlbums(libraryId, page));
-      await syncListing((page) => client.getLibraryLeaves(libraryId, page), 'tracks');
+      listed.containers = await syncListing((page) => client.getLibraryAlbums(libraryId, page));
+      listed.leaves = await syncListing(
+        (page) => client.getLibraryLeaves(libraryId, page),
+        'tracks'
+      );
     }
 
     await this.dropPlaceholderContainers(
@@ -1326,11 +1464,12 @@ export class LibrarySyncService {
 
     // Calculate delta
     const addedKeys = [...currentKeys].filter((k) => !previousKeys.has(k));
-    const removedKeys = await this.confirmRemovals(
+    const confirmedRemovals = await this.tryConfirmRemovals(
       client,
-      { id: libraryId, name: libraryName, type: libraryType },
+      library,
       [...previousKeys].filter((k) => !currentKeys.has(k))
     );
+    const removedKeys = confirmedRemovals ?? [];
 
     // Mark removed items (delete from database)
     if (removedKeys.length > 0) {
@@ -1378,69 +1517,49 @@ export class LibrarySyncService {
 
     // Skip snapshot creation if a heavy operation is running (prevents deadlocks)
     // The heavy op (e.g., backfill) will create accurate snapshots when it completes
+    let snapshot: { id: string } | null = null;
     const heavyOps = await getHeavyOpsStatus();
     if (heavyOps) {
       console.log(
         `[LibrarySync] Skipping snapshot creation - ${heavyOps.jobType} job is running: ${heavyOps.description}`
       );
-      const acceptedShortfall = await this.computeAcceptedShortfall(
-        serverId,
-        libraryId,
-        totalCount,
-        isMusicLibrary,
-        triggeredBy,
-        syncState.acceptedShortfall
-      );
-      await this.saveSyncState(
-        serverId,
-        libraryId,
-        serverType,
-        totalCount,
-        { at: new Date(), startedAt: fullScanStartedAt },
-        acceptedShortfall,
-        scanRevision === NOT_NEEDED ? undefined : scanRevision
-      );
-      return {
-        serverId,
-        libraryId,
-        libraryName,
-        itemsProcessed: processedItems,
-        itemsAdded: addedKeys.length,
-        itemsRemoved: removedKeys.length,
-        itemsSkipped: totalSkippedEmpty,
-        snapshotId: null,
-      };
+    } else {
+      // Snapshot aggregation is local DB work over rows already upserted - a
+      // failure must not fail the scan (matches the incremental path's guard).
+      // Unthrottled: full scans are rare and their snapshot must land, but stamp
+      // the throttle so burst events right after don't rebuild again immediately.
+      try {
+        snapshot = await this.rebuildSnapshotFromDb(serverId, libraryId);
+        this.markSnapshotRebuilt(`${serverId}:${libraryId}`, Date.now());
+      } catch (err) {
+        console.error('[LibrarySync] Snapshot rebuild failed, continuing sync:', err);
+      }
     }
 
-    // Snapshot aggregation is local DB work over rows already upserted - a
-    // failure must not fail the scan (matches the incremental path's guard).
-    // Unthrottled: full scans are rare and their snapshot must land, but stamp
-    // the throttle so burst events right after don't rebuild again immediately.
-    let snapshot: { id: string } | null = null;
-    try {
-      snapshot = await this.rebuildSnapshotFromDb(serverId, libraryId);
-      this.markSnapshotRebuilt(`${serverId}:${libraryId}`, Date.now());
-    } catch (err) {
-      console.error('[LibrarySync] Snapshot rebuild failed, continuing sync:', err);
-    }
-
-    const acceptedShortfall = await this.computeAcceptedShortfall(
-      serverId,
-      libraryId,
-      totalCount,
-      isMusicLibrary,
-      triggeredBy,
-      syncState.acceptedShortfall
-    );
-    await this.saveSyncState(
-      serverId,
-      libraryId,
-      serverType,
-      totalCount,
-      { at: new Date(), startedAt: fullScanStartedAt },
+    // Removals left unconfirmed must still show up as a difference, so the next sync asks again
+    const settled =
+      serverCounts === NOT_NEEDED || confirmedRemovals === null
+        ? undefined
+        : await this.settledAfterScan(serverId, libraryId, listed);
+    const acceptedShortfall =
+      serverCounts === NOT_NEEDED
+        ? await this.computeAcceptedShortfall(
+            serverId,
+            libraryId,
+            totalCount,
+            isMusicLibrary,
+            triggeredBy,
+            syncState.acceptedShortfall
+          )
+        : undefined;
+    await this.saveSyncState(serverId, libraryId, serverType, {
+      listedFrom,
+      itemCount: totalCount,
+      fullScan: { at: new Date(), startedAt: fullScanStartedAt },
+      settled,
       acceptedShortfall,
-      scanRevision === NOT_NEEDED ? undefined : scanRevision
-    );
+      revision: scanRevision === NOT_NEEDED ? undefined : scanRevision,
+    });
 
     return {
       serverId,
@@ -1454,7 +1573,235 @@ export class LibrarySyncService {
     };
   }
 
-  /** Upserts an incremental sync's items a page at a time, paced for the media server. */
+  /**
+   * Lists what changed since the cursor, after counting it where the server can, so a level with
+   * no changes is not asked for and too many changes go to a full scan before any is downloaded.
+   */
+  private async readChanges(
+    client: ReturnType<typeof createMediaServerClient>,
+    serverId: string,
+    library: { id: string; name: string; type: string },
+    cursor: SyncCursor,
+    serverCounts: LibraryCounts | NotNeeded,
+    totalCount: number
+  ): Promise<LibraryChanges> {
+    const held = serverCounts === NOT_NEEDED ? totalCount : sumCounts(serverCounts);
+    const changed =
+      serverCounts === NOT_NEEDED ? NOT_NEEDED : await client.countLibrary(library, cursor);
+    if (changed !== NOT_NEEDED) requireUnderCap(sumCounts(changed), held);
+    const mayHaveChanged = (level: LibraryLevel) => changed === NOT_NEEDED || changed[level] > 0;
+
+    const top: Awaited<ReturnType<typeof client.getLibraryItemsSince>> = mayHaveChanged('items')
+      ? await client.getLibraryItemsSince(library.id, cursor, { libraryType: library.type })
+      : { items: [], totalCount: 0, feed: NOT_NEEDED };
+
+    let complete = true;
+    const listLevel = async (
+      level: LibraryLevel,
+      list: () => Promise<{ items: MediaLibraryItem[] } | NotNeeded>
+    ): Promise<MediaLibraryItem[]> => {
+      if (!mayHaveChanged(level)) return [];
+      try {
+        const page = await list();
+        return page === NOT_NEEDED ? [] : page.items;
+      } catch (err) {
+        if (err instanceof FullSyncRequiredError) throw err;
+        if (changed !== NOT_NEEDED && isUnavailable(err)) throw err;
+        complete = false;
+        console.warn(
+          `[LibrarySync] ${library.name}: could not list the changed ${level}, asking again on the next sync:`,
+          err
+        );
+        return [];
+      }
+    };
+
+    // New episodes and tracks are listed on their own: they can arrive for a show that was
+    // added months ago, with no change to the show itself.
+    const sectionType = library.type.toLowerCase();
+    const leaves = FLAT_LIBRARY_TYPES.has(sectionType)
+      ? []
+      : await listLevel('leaves', () => client.getLibraryLeavesSince(library.id, cursor));
+    let containers: MediaLibraryItem[] = [];
+    if (sectionType === 'show') {
+      containers = await listLevel('containers', () =>
+        client.getLibrarySeasonsSince(library.id, cursor)
+      );
+      if (datesSeasonsByNewEpisodes(client.serverType)) {
+        containers = await this.newOrEarlierSeasons(serverId, containers);
+      }
+    } else if (sectionType === 'artist') {
+      containers = await listLevel('containers', () =>
+        client.getLibraryAlbumsSince(library.id, cursor)
+      );
+    }
+
+    const count = top.totalCount + leaves.length + containers.length;
+    if (serverCounts !== NOT_NEEDED) {
+      requireUnderCap(count, held);
+    } else if (isOverCap(count, held)) {
+      // The total of a TV library is its shows alone, while count has their seasons and episodes
+      const stored = await this.countStoredItems(serverId, library.id);
+      requireUnderCap(count, Math.max(held, sumCounts(stored)));
+    }
+    return { items: [...top.items, ...containers, ...leaves], count, feed: top.feed, complete };
+  }
+
+  /**
+   * The seasons to write of those dated by their new episodes: ones not stored yet, and ones an
+   * episode older than all the stored ones moves back. Any other season keeps its date and is no
+   * change of the library.
+   */
+  private async newOrEarlierSeasons(
+    serverId: string,
+    seasons: MediaLibraryItem[]
+  ): Promise<MediaLibraryItem[]> {
+    if (seasons.length === 0) return [];
+    const keys = seasons.map((season) => season.ratingKey);
+    const rows = await db
+      .select({ ratingKey: libraryItems.ratingKey, createdAt: libraryItems.createdAt })
+      .from(libraryItems)
+      .where(
+        and(
+          eq(libraryItems.serverId, serverId),
+          inArray(libraryItems.ratingKey, keys),
+          isNull(libraryItems.removedAt)
+        )
+      );
+    const storedAt = new Map(rows.map((row) => [row.ratingKey, row.createdAt]));
+    return seasons.filter((season) => {
+      const stored = storedAt.get(season.ratingKey);
+      return stored === undefined || season.addedAt < stored;
+    });
+  }
+
+  /** A full scan read everything there is, so any difference left is one to settle on. */
+  private async settledAfterScan(
+    serverId: string,
+    libraryId: string,
+    listed: LibraryCounts
+  ): Promise<SettledCounts | undefined> {
+    // Best-effort: a failure here must not fail a scan that already succeeded.
+    try {
+      return { server: listed, stored: await this.countStoredItems(serverId, libraryId) };
+    } catch (err) {
+      console.warn(`[LibrarySync] Could not count the rows of library ${libraryId}:`, err);
+      return undefined;
+    }
+  }
+
+  /**
+   * Finds what an incremental listing cannot show: deletions, and items missed or removed here by
+   * mistake. Where the server and our rows differ at a level by more than the last sync settled
+   * on, the items behind the difference are looked up. What still differs after that is settled on.
+   * counts is undefined when the difference is left for a later sync: the library was still
+   * changing, its keys were listed a moment ago, or the server could not answer.
+   */
+  private async settleCounts(args: {
+    client: ReturnType<typeof createMediaServerClient>;
+    serverId: string;
+    library: { id: string; name: string; type: string };
+    serverCounts: LibraryCounts;
+    lastSettled: SettledCounts | null;
+    touchedMediaIds: Set<string>;
+    announce: MediaAnnounce | null;
+  }): Promise<{ counts?: SettledCounts; added: number; removed: number }> {
+    const { client, serverId, library, serverCounts, lastSettled, touchedMediaIds, announce } =
+      args;
+    const leftForLater = { added: 0, removed: 0 };
+    const stored = await this.countStoredItems(serverId, library.id);
+
+    let server = serverCounts;
+    let difference: { found: MediaLibraryItem[]; removed: string[] };
+    try {
+      if (unsettledLevels({ server, stored }, lastSettled).length > 0) {
+        // Items that arrived after the first count were listed as changes since
+        const recount = await client.countLibrary(library);
+        if (recount !== NOT_NEEDED) server = recount;
+      }
+      const unsettled = unsettledLevels({ server, stored }, lastSettled);
+      if (unsettled.length === 0) return { counts: { server, stored }, added: 0, removed: 0 };
+      // Mid-import the counts never line up. The next sync picks up from before this one started.
+      if (unsettled.some((level) => server[level] !== serverCounts[level])) return leftForLater;
+
+      const cooldown = REDIS_KEYS.LIBRARY_SYNC_KEYS_LISTED(serverId, library.id);
+      if (await redisClient?.get(cooldown)) return leftForLater;
+      await redisClient?.set(cooldown, '1', 'EX', KEY_LISTING_COOLDOWN_SECONDS);
+      difference = await this.lookUpDifference(client, serverId, library, unsettled, server);
+      console.log(
+        `[LibrarySync] ${library.name}: ${unsettled.join(', ')} differed from the server's count, read ${difference.found.length} and removing ${difference.removed.length}`
+      );
+    } catch (err) {
+      if (err instanceof FullSyncRequiredError) throw err;
+      console.warn(
+        `[LibrarySync] ${library.name}: could not look up what differs from the server's count, trying again on a later sync:`,
+        err
+      );
+      return leftForLater;
+    }
+
+    const { found, removed } = difference;
+    const { placeholderParents } = await this.upsertIncremental(
+      serverId,
+      library.id,
+      found,
+      touchedMediaIds,
+      announce
+    );
+    await this.dropPlaceholderContainers(
+      serverId,
+      library.id,
+      placeholderParents,
+      touchedMediaIds,
+      announce
+    );
+    await this.markItemsRemoved(serverId, library.id, removed, touchedMediaIds);
+    const storedNow = await this.countStoredItems(serverId, library.id);
+    return {
+      counts: { server, stored: storedNow },
+      // Told by our rows, as a coming-soon placeholder is found each time and never stored
+      added: Math.max(0, sumCounts(storedNow) - sumCounts(stored) + removed.length),
+      removed: removed.length,
+    };
+  }
+
+  /**
+   * The items behind a difference in counts: at each unsettled level the server's keys are listed,
+   * our rows it left out are confirmed gone by id, and the items we lack are read by id. Reads
+   * only, so a server that stops answering leaves no half-done change to settle on.
+   */
+  private async lookUpDifference(
+    client: ReturnType<typeof createMediaServerClient>,
+    serverId: string,
+    library: { id: string; name: string; type: string },
+    unsettled: LibraryLevel[],
+    server: LibraryCounts
+  ): Promise<{ found: MediaLibraryItem[]; removed: string[] }> {
+    const missing: string[] = [];
+    const gone: string[] = [];
+    for (const level of LIBRARY_LEVELS) {
+      // A show missing here may hold nothing but a placeholder, which only its episodes tell
+      if (!unsettled.includes(level) && missing.length === 0) continue;
+      const listedKeys = await client.listRatingKeys(library, level);
+      if (listedKeys === NOT_NEEDED) continue;
+      const storedKeys = await this.getPreviousItemKeys(serverId, library.id, level);
+      for (const key of listedKeys) if (!storedKeys.has(key)) missing.push(key);
+      for (const key of storedKeys) if (!listedKeys.has(key)) gone.push(key);
+    }
+    requireUnderCap(missing.length, sumCounts(server));
+
+    const lookedUp = missing.length > 0 ? await client.getItemsByRatingKey(missing) : [];
+    const foundByKey = new Map(
+      (lookedUp === NOT_NEEDED ? [] : lookedUp).map((item) => [item.ratingKey, item])
+    );
+    return {
+      // Parents first, as missing is: an episode takes its show's art and identity from the stored row
+      found: missing.flatMap((key) => foundByKey.get(key) ?? []),
+      removed: await this.confirmRemovals(client, library, gone),
+    };
+  }
+
+  /** Upserts items already read from the server a batch at a time, with a breather for the database. */
   private async upsertIncremental(
     serverId: string,
     libraryId: string,
@@ -1559,6 +1906,8 @@ export class LibrarySyncService {
     lastFullScanAt: Date | null;
     acceptedShortfall: number;
     scanVersion: number | null;
+    settled: SettledCounts | null;
+    finishedAt: Date | null;
   }> {
     if (!redisClient)
       return {
@@ -1567,15 +1916,20 @@ export class LibrarySyncService {
         lastFullScanAt: null,
         acceptedShortfall: 0,
         scanVersion: null,
+        settled: null,
+        finishedAt: null,
       };
 
-    const [lastStr, countStr, fullScanStr, shortfallStr, scanVersionStr] = await Promise.all([
-      redisClient.get(REDIS_KEYS.LIBRARY_SYNC_LAST(serverId, libraryId)),
-      redisClient.get(REDIS_KEYS.LIBRARY_SYNC_COUNT(serverId, libraryId)),
-      redisClient.get(REDIS_KEYS.LIBRARY_SYNC_FULL_SCAN_AT(serverId, libraryId)),
-      redisClient.get(REDIS_KEYS.LIBRARY_SYNC_SHORTFALL(serverId, libraryId)),
-      redisClient.get(REDIS_KEYS.LIBRARY_SYNC_SCAN_VERSION(serverId, libraryId)),
-    ]);
+    const [lastStr, countStr, fullScanStr, shortfallStr, scanVersionStr, settledStr, finishedStr] =
+      await Promise.all([
+        redisClient.get(REDIS_KEYS.LIBRARY_SYNC_LAST(serverId, libraryId)),
+        redisClient.get(REDIS_KEYS.LIBRARY_SYNC_COUNT(serverId, libraryId)),
+        redisClient.get(REDIS_KEYS.LIBRARY_SYNC_FULL_SCAN_AT(serverId, libraryId)),
+        redisClient.get(REDIS_KEYS.LIBRARY_SYNC_SHORTFALL(serverId, libraryId)),
+        redisClient.get(REDIS_KEYS.LIBRARY_SYNC_SCAN_VERSION(serverId, libraryId)),
+        redisClient.get(REDIS_KEYS.LIBRARY_SYNC_SETTLED_COUNTS(serverId, libraryId)),
+        redisClient.get(REDIS_KEYS.LIBRARY_SYNC_FINISHED_AT(serverId, libraryId)),
+      ]);
 
     return {
       lastSyncedAt: lastStr ? new Date(lastStr) : null,
@@ -1583,91 +1937,69 @@ export class LibrarySyncService {
       lastFullScanAt: fullScanStr ? new Date(fullScanStr) : null,
       acceptedShortfall: shortfallStr ? parseInt(shortfallStr, 10) : 0,
       scanVersion: scanVersionStr ? parseInt(scanVersionStr, 10) : null,
+      settled: settledStr ? (JSON.parse(settledStr) as SettledCounts) : null,
+      finishedAt: finishedStr ? new Date(finishedStr) : null,
     };
   }
 
   /**
    * Persist incremental sync state for a library to Redis.
-   * Stores the current time minus a safety margin so items added during sync
-   * are not missed on the next incremental run.
+   * The next incremental run picks up from listedFrom, the time this one asked its first
+   * question, less a margin for the server's clock.
    * lastFullScanAt is passed through on incremental saves (seeded to now when
    * absent, e.g. right after an upgrade from the cycle-counter scheme) and set
    * to now by the full-scan paths.
    * A completed full scan (startedAt set) also records the marker the identity backfill trusts,
    * stamped with the time the scan started listing.
-   * acceptedShortfall is omitted unless a full scan just recomputed it, leaving the prior baseline in place.
+   * acceptedShortfall and settled are omitted when this run did not work them out, leaving the
+   * last ones in place.
    * revision is tofa's, where its next incremental sync picks up.
    */
   private async saveSyncState(
     serverId: string,
     libraryId: string,
     serverType: ServerType,
-    itemCount: number,
-    fullScan: { at: Date; startedAt?: Date },
-    acceptedShortfall?: number,
-    revision?: number
+    state: {
+      listedFrom: Date;
+      itemCount: number;
+      fullScan: { at: Date; startedAt?: Date };
+      settled?: SettledCounts;
+      acceptedShortfall?: number;
+      revision?: number;
+    }
   ): Promise<void> {
     if (!redisClient) return;
+    const redis = redisClient;
 
-    const safeTimestamp = new Date(Date.now() - SYNC_SAFETY_MARGIN_MS).toISOString();
-
-    const writes = [
-      redisClient.set(
+    const { listedFrom, itemCount, fullScan, settled, acceptedShortfall, revision } = state;
+    const values: [key: string, value: string | undefined][] = [
+      [
         REDIS_KEYS.LIBRARY_SYNC_LAST(serverId, libraryId),
-        safeTimestamp,
-        'EX',
-        SYNC_STATE_TTL
-      ),
-      redisClient.set(
-        REDIS_KEYS.LIBRARY_SYNC_COUNT(serverId, libraryId),
-        String(itemCount),
-        'EX',
-        SYNC_STATE_TTL
-      ),
-      redisClient.set(
-        REDIS_KEYS.LIBRARY_SYNC_FULL_SCAN_AT(serverId, libraryId),
-        fullScan.at.toISOString(),
-        'EX',
-        SYNC_STATE_TTL
-      ),
-      redisClient.set(
+        new Date(listedFrom.getTime() - SYNC_SAFETY_MARGIN_MS).toISOString(),
+      ],
+      [REDIS_KEYS.LIBRARY_SYNC_FINISHED_AT(serverId, libraryId), new Date().toISOString()],
+      [REDIS_KEYS.LIBRARY_SYNC_COUNT(serverId, libraryId), String(itemCount)],
+      [REDIS_KEYS.LIBRARY_SYNC_FULL_SCAN_AT(serverId, libraryId), fullScan.at.toISOString()],
+      [
         REDIS_KEYS.LIBRARY_SYNC_SCAN_VERSION(serverId, libraryId),
         String(libraryScanVersionFor(serverType)),
-        'EX',
-        SYNC_STATE_TTL
-      ),
+      ],
+      [
+        REDIS_KEYS.LIBRARY_SYNC_FULL_SCAN_DONE(serverId, libraryId),
+        fullScan.startedAt?.toISOString(),
+      ],
+      [REDIS_KEYS.LIBRARY_SYNC_SHORTFALL(serverId, libraryId), acceptedShortfall?.toString()],
+      [
+        REDIS_KEYS.LIBRARY_SYNC_SETTLED_COUNTS(serverId, libraryId),
+        settled && JSON.stringify(settled),
+      ],
+      [REDIS_KEYS.LIBRARY_SYNC_REVISION(serverId, libraryId), revision?.toString()],
     ];
-    if (fullScan.startedAt) {
-      writes.push(
-        redisClient.set(
-          REDIS_KEYS.LIBRARY_SYNC_FULL_SCAN_DONE(serverId, libraryId),
-          fullScan.startedAt.toISOString(),
-          'EX',
-          SYNC_STATE_TTL
-        )
-      );
-    }
-    if (acceptedShortfall !== undefined) {
-      writes.push(
-        redisClient.set(
-          REDIS_KEYS.LIBRARY_SYNC_SHORTFALL(serverId, libraryId),
-          String(acceptedShortfall),
-          'EX',
-          SYNC_STATE_TTL
-        )
-      );
-    }
-    if (revision !== undefined) {
-      writes.push(
-        redisClient.set(
-          REDIS_KEYS.LIBRARY_SYNC_REVISION(serverId, libraryId),
-          String(revision),
-          'EX',
-          SYNC_STATE_TTL
-        )
-      );
-    }
-    await Promise.all(writes);
+    await Promise.all(
+      values.flatMap(([key, value]) =>
+        value === undefined ? [] : [redis.set(key, value, 'EX', SYNC_STATE_TTL)]
+      )
+    );
   }
 
   /** Post-full-scan gap versus server total is now authoritative - record it as the new accepted shortfall baseline. */
@@ -1683,7 +2015,7 @@ export class LibrarySyncService {
     if (isMusicLibrary || triggeredBy === 'manual') return undefined;
     // Best-effort: a failure here must not fail a sync that already succeeded.
     try {
-      const postScanActiveCount = await this.getActiveItemCount(serverId, libraryId);
+      const { items: postScanActiveCount } = await this.countStoredItems(serverId, libraryId);
       const newShortfall = Math.max(0, totalCount - postScanActiveCount);
       const driftTolerance = Math.max(
         COUNT_MISMATCH_MIN_TOLERANCE,
@@ -1828,179 +2160,118 @@ export class LibrarySyncService {
     );
 
     const parentArt = await parentArtFor(serverId, uniqueItems);
+    const firstSeen = new Date();
+    const rows = uniqueItems.map((item) => {
+      // Defensive: ensure addedAt is a valid Date before passing to Drizzle.
+      // An Invalid Date object (from malformed API data) would crash toISOString()
+      let createdAt = item.addedAt;
+      if (!(createdAt instanceof Date) || isNaN(createdAt.getTime())) {
+        console.warn(
+          `[LibrarySync] Invalid addedAt for item "${item.title}" (${item.ratingKey}), using current time`
+        );
+        createdAt = new Date();
+      }
+
+      return scrubStringFields({
+        serverId,
+        libraryId,
+        ratingKey: item.ratingKey,
+        title: item.title,
+        mediaType: item.mediaType,
+        year: item.year ?? null,
+        imdbId: item.imdbId ?? null,
+        tmdbId: item.tmdbId ?? null,
+        tvdbId: item.tvdbId ?? null,
+        plexGuid: item.plexGuid ?? null,
+        videoResolution: item.videoResolution ?? null,
+        videoCodec: item.videoCodec ?? null,
+        videoDynamicRange: item.videoDynamicRange ?? null,
+        audioCodec: item.audioCodec ?? null,
+        audioChannels: item.audioChannels ?? null,
+        fileSize: item.fileSize ?? null,
+        versionCount: item.versions?.length ?? 0,
+        versionsFingerprint: item.versionsFingerprint ?? null,
+        filePath: item.filePath ?? null,
+        // Hierarchy fields (for episodes and tracks)
+        grandparentTitle: item.grandparentTitle ?? null,
+        grandparentRatingKey: item.grandparentRatingKey ?? null,
+        parentTitle: item.parentTitle ?? null,
+        parentRatingKey: item.parentRatingKey ?? null,
+        parentIndex: item.parentIndex ?? null,
+        itemIndex: item.itemIndex ?? null,
+        mediaId: mediaIdByRatingKey.get(item.ratingKey) ?? null,
+        genres: item.genres ?? null,
+        ...posterOf(item, parentArt),
+        removedAt: null,
+        // insert-only: the conflict update never touches it
+        firstSeenAt: firstSeenFromAdded ? createdAt : firstSeen,
+        createdAt,
+      });
+    });
+    const keysToWrite = await ratingKeysToWrite(serverId, rows);
+    const rowsToWrite = rows.filter((row) => keysToWrite.has(row.ratingKey));
 
     // Past the cap the run announces nothing more, so it stops reading and diffing too;
     // the suppressed count then reports the batch that hit the cap, not every later one.
     // The cap is spent at flush, so what gates the prior-quality read here is buffer room.
     const announcing =
-      announce && announce.run.collected.length < MEDIA_BUFFER_CAP ? announce : null;
+      rowsToWrite.length > 0 && announce && announce.run.collected.length < MEDIA_BUFFER_CAP
+        ? announce
+        : null;
     // Read before the upsert overwrites it; without a listener the diff costs nothing.
-    const prior = announcing
-      ? await this.readPriorQuality(
-          serverId,
-          uniqueItems.map((item) => item.ratingKey)
-        )
-      : null;
+    const prior = announcing ? await this.readPriorQuality(serverId, [...keysToWrite]) : null;
 
     const truncatedGenreKeys = uniqueItems
-      .filter((item) => item.genresTruncated)
+      .filter((item) => item.genresTruncated && keysToWrite.has(item.ratingKey))
       .map((item) => item.ratingKey);
 
     // Bulk upsert with transaction for atomicity
-    const firstSeen = new Date();
     let changed: SyncedMediaRow[] = [];
-    await db.transaction(async (tx) => {
-      const upsert = tx
-        .insert(libraryItems)
-        .values(
-          uniqueItems.map((item) => {
-            // Defensive: ensure addedAt is a valid Date before passing to Drizzle.
-            // An Invalid Date object (from malformed API data) would crash toISOString()
-            let createdAt = item.addedAt;
-            if (!(createdAt instanceof Date) || isNaN(createdAt.getTime())) {
-              console.warn(
-                `[LibrarySync] Invalid addedAt for item "${item.title}" (${item.ratingKey}), using current time`
-              );
-              createdAt = new Date();
-            }
-
-            return scrubStringFields({
-              serverId,
-              libraryId,
-              ratingKey: item.ratingKey,
-              title: item.title,
-              mediaType: item.mediaType,
-              year: item.year ?? null,
-              imdbId: item.imdbId ?? null,
-              tmdbId: item.tmdbId ?? null,
-              tvdbId: item.tvdbId ?? null,
-              plexGuid: item.plexGuid ?? null,
-              videoResolution: item.videoResolution ?? null,
-              videoCodec: item.videoCodec ?? null,
-              videoDynamicRange: item.videoDynamicRange ?? null,
-              audioCodec: item.audioCodec ?? null,
-              audioChannels: item.audioChannels ?? null,
-              fileSize: item.fileSize ?? null,
-              versionCount: item.versions?.length ?? 0,
-              versionsFingerprint: item.versionsFingerprint ?? null,
-              filePath: item.filePath ?? null,
-              // Hierarchy fields (for episodes and tracks)
-              grandparentTitle: item.grandparentTitle ?? null,
-              grandparentRatingKey: item.grandparentRatingKey ?? null,
-              parentTitle: item.parentTitle ?? null,
-              parentRatingKey: item.parentRatingKey ?? null,
-              parentIndex: item.parentIndex ?? null,
-              itemIndex: item.itemIndex ?? null,
-              mediaId: mediaIdByRatingKey.get(item.ratingKey) ?? null,
-              genres: item.genres ?? null,
-              ...posterOf(item, parentArt),
-              removedAt: null,
-              // insert-only: the conflict update never touches it
-              firstSeenAt: firstSeenFromAdded ? createdAt : firstSeen,
-              createdAt,
-            });
-          })
-        )
-        .onConflictDoUpdate({
-          target: [libraryItems.serverId, libraryItems.ratingKey],
-          set: {
-            libraryId,
-            title: sql`excluded.title`,
-            mediaType: sql`excluded.media_type`,
-            year: sql`excluded.year`,
-            imdbId: sql`excluded.imdb_id`,
-            tmdbId: sql`excluded.tmdb_id`,
-            tvdbId: sql`excluded.tvdb_id`,
-            plexGuid: sql`excluded.plex_guid`,
-            videoResolution: sql`excluded.video_resolution`,
-            videoCodec: sql`excluded.video_codec`,
-            videoDynamicRange: sql`excluded.video_dynamic_range`,
-            audioCodec: sql`excluded.audio_codec`,
-            audioChannels: sql`excluded.audio_channels`,
-            fileSize: sql`excluded.file_size`,
-            versionCount: sql`excluded.version_count`,
-            versionsFingerprint: sql`excluded.versions_fingerprint`,
-            filePath: sql`excluded.file_path`,
-            // Hierarchy fields (for episodes and tracks)
-            grandparentTitle: sql`excluded.grandparent_title`,
-            grandparentRatingKey: sql`excluded.grandparent_rating_key`,
-            parentTitle: sql`excluded.parent_title`,
-            parentRatingKey: sql`excluded.parent_rating_key`,
-            parentIndex: sql`excluded.parent_index`,
-            itemIndex: sql`excluded.item_index`,
-            mediaId: sql`excluded.media_id`,
-            // A row whose full genre list could not be read keeps the one it has.
-            genres: truncatedGenreKeys.length
-              ? sql`CASE WHEN excluded.rating_key IN (SELECT jsonb_array_elements_text(${JSON.stringify(truncatedGenreKeys)}::jsonb)) THEN ${libraryItems.genres} ELSE excluded.genres END`
-              : sql`excluded.genres`,
-            // Re-synced posters must update. dominant_color is write-once by the image
-            // pipeline, except on rows that move onto their parent's art (see posterArt.ts).
-            thumbPath: sql`excluded.thumb_path`,
-            dominantColor: sql`CASE
+    if (rowsToWrite.length > 0) {
+      await db.transaction(async (tx) => {
+        const upsert = tx
+          .insert(libraryItems)
+          .values(rowsToWrite)
+          .onConflictDoUpdate({
+            target: [libraryItems.serverId, libraryItems.ratingKey],
+            set: {
+              ...fromExcluded,
+              versionCount: sql`excluded.version_count`,
+              // A row whose full genre list could not be read keeps the one it has.
+              ...(truncatedGenreKeys.length > 0 && {
+                genres: sql`CASE WHEN excluded.rating_key IN (SELECT jsonb_array_elements_text(${JSON.stringify(truncatedGenreKeys)}::jsonb)) THEN ${libraryItems.genres} ELSE excluded.genres END`,
+              }),
+              // dominant_color is write-once by the image pipeline, except on rows that
+              // move onto their parent's art (see posterArt.ts).
+              dominantColor: sql`CASE
               WHEN excluded.media_type IN ('episode', 'track')
                 AND ${libraryItems.thumbPath} IS DISTINCT FROM excluded.thumb_path
               THEN excluded.dominant_color
               ELSE ${libraryItems.dominantColor}
             END`,
-            removedAt: null,
-            removedSource: null,
-            // Fix created_at with Plex's addedAt (for existing items with wrong dates)
-            createdAt: sql`excluded.created_at`,
-            updatedAt: new Date(),
-          },
-          // A full scan revisits every item every cycle even when nothing on the
-          // server changed - without this guard that rewrites all ~40k rows every
-          // time (dead tuples, WAL, index churn) just like the m.genres guard
-          // below. Only fire the update when a tracked column would actually
-          // change, or when reviving a tombstoned row (removed_at was set).
-          // No consumer reads library_items.updated_at as a change signal, so
-          // leaving it un-bumped on a no-op conflict is safe. dominant_color only
-          // changes with thumb_path, so it needs no clause of its own.
-          setWhere: sql`
-            ${libraryItems.libraryId} IS DISTINCT FROM excluded.library_id OR
-            ${libraryItems.title} IS DISTINCT FROM excluded.title OR
-            ${libraryItems.mediaType} IS DISTINCT FROM excluded.media_type OR
-            ${libraryItems.year} IS DISTINCT FROM excluded.year OR
-            ${libraryItems.imdbId} IS DISTINCT FROM excluded.imdb_id OR
-            ${libraryItems.tmdbId} IS DISTINCT FROM excluded.tmdb_id OR
-            ${libraryItems.tvdbId} IS DISTINCT FROM excluded.tvdb_id OR
-            ${libraryItems.plexGuid} IS DISTINCT FROM excluded.plex_guid OR
-            ${libraryItems.videoResolution} IS DISTINCT FROM excluded.video_resolution OR
-            ${libraryItems.videoCodec} IS DISTINCT FROM excluded.video_codec OR
-            ${libraryItems.videoDynamicRange} IS DISTINCT FROM excluded.video_dynamic_range OR
-            ${libraryItems.audioCodec} IS DISTINCT FROM excluded.audio_codec OR
-            ${libraryItems.audioChannels} IS DISTINCT FROM excluded.audio_channels OR
-            ${libraryItems.fileSize} IS DISTINCT FROM excluded.file_size OR
-            ${libraryItems.versionsFingerprint} IS DISTINCT FROM excluded.versions_fingerprint OR
-            ${libraryItems.filePath} IS DISTINCT FROM excluded.file_path OR
-            ${libraryItems.grandparentTitle} IS DISTINCT FROM excluded.grandparent_title OR
-            ${libraryItems.grandparentRatingKey} IS DISTINCT FROM excluded.grandparent_rating_key OR
-            ${libraryItems.parentTitle} IS DISTINCT FROM excluded.parent_title OR
-            ${libraryItems.parentRatingKey} IS DISTINCT FROM excluded.parent_rating_key OR
-            ${libraryItems.parentIndex} IS DISTINCT FROM excluded.parent_index OR
-            ${libraryItems.itemIndex} IS DISTINCT FROM excluded.item_index OR
-            ${libraryItems.mediaId} IS DISTINCT FROM excluded.media_id OR
-            ${libraryItems.genres} IS DISTINCT FROM excluded.genres OR
-            ${libraryItems.thumbPath} IS DISTINCT FROM excluded.thumb_path OR
-            ${libraryItems.createdAt} IS DISTINCT FROM excluded.created_at OR
-            ${libraryItems.removedAt} IS NOT NULL
-          `,
-        });
+              removedAt: null,
+              removedSource: null,
+              updatedAt: new Date(),
+            },
+            // The rows were compared outside this transaction; another writer may have been here since
+            setWhere: outdatedByExcluded,
+          });
 
-      // Only inserted/updated rows return, and the versions_fingerprint clause above
-      // puts version-only changes among them. A run with nothing to announce ships
-      // just the two columns the version reconcile needs.
-      const changedRows = announcing
-        ? await upsert.returning(SYNCED_MEDIA_COLUMNS).then((rows) => {
-            changed = rows.map(toSyncedMediaRow);
-            return rows;
-          })
-        : await upsert.returning({ id: libraryItems.id, ratingKey: libraryItems.ratingKey });
+        // Only inserted/updated rows return, and the versions_fingerprint clause above
+        // puts version-only changes among them. A run with nothing to announce ships
+        // just the two columns the version reconcile needs.
+        const changedRows = announcing
+          ? await upsert.returning(SYNCED_MEDIA_COLUMNS).then((written) => {
+              changed = written.map(toSyncedMediaRow);
+              return written;
+            })
+          : await upsert.returning({ id: libraryItems.id, ratingKey: libraryItems.ratingKey });
 
-      if (changedRows.length > 0) {
-        await this.reconcileItemVersions(tx, changedRows, deduped);
-      }
-    });
+        if (changedRows.length > 0) {
+          await this.reconcileItemVersions(tx, changedRows, deduped);
+        }
+      });
+    }
 
     // After the commit: an automation acting on a row the transaction rolled back would be a lie.
     if (announcing && prior) {
@@ -2097,7 +2368,7 @@ export class LibrarySyncService {
    * deleted, so upgrade and deletion history survives.
    */
   private async reconcileItemVersions(
-    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    tx: Transaction,
     changedRows: Array<{ id: string; ratingKey: string }>,
     itemsByRatingKey: Map<string, MediaLibraryItem>
   ): Promise<void> {
@@ -2193,7 +2464,8 @@ export class LibrarySyncService {
    */
   private async recomputeLatestAddedAt(mediaIds: Array<string | null | undefined>): Promise<void> {
     const uniqueIds = Array.from(new Set(mediaIds.filter((id): id is string => !!id)));
-    const CHUNK = 10000;
+    // On a large library Postgres reads all live items once per chunk, so few large ones
+    const CHUNK = 100_000;
     for (let i = 0; i < uniqueIds.length; i += CHUNK) {
       const chunk = `{${uniqueIds.slice(i, i + CHUNK).join(',')}}`;
       await db.execute(sql`
@@ -2213,26 +2485,26 @@ export class LibrarySyncService {
   /**
    * Upsert today's snapshot row from precomputed stats (fed by
    * rebuildSnapshotFromDb for both full and incremental syncs). Rows are only
-   * written when valid (has storage size) - see snapshotValidation.ts.
+   * written when valid (has storage size) - see snapshotValidation.ts - but for the
+   * one that ends the history of a library that no longer holds anything.
    */
   private async writeSnapshot(
     serverId: string,
     libraryId: string,
     stats: SnapshotStats
   ): Promise<{ id: string } | null> {
-    // Don't create snapshots with no storage size (invalid per snapshotValidation.ts)
-    if (stats.totalSize === 0) {
+    // The charts carry the last value forward, so it has to be a zero once the files are gone
+    if (stats.totalSize === 0 && !(await this.lastSnapshotHasFiles(serverId, libraryId))) {
       return null;
     }
 
-    // Check for existing snapshot today for this library
-    // Update it if exists (better data), otherwise insert new
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    const [existing] = await db
+    // One state per day: the sync's own row and any the history backfill wrote for today move
+    // together, since library_stats_daily takes the day's highest. A lower count is as good as a
+    // higher one: the stats come from stored rows, which go only once their removal is confirmed
+    // or the server reports it.
+    // snapshotTime is never updated: TimescaleDB refuses to move a row to a different chunk
+    const ofToday = snapshotsOfToday(serverId, libraryId);
+    const existing = await db
       .select({
         id: librarySnapshots.id,
         itemCount: librarySnapshots.itemCount,
@@ -2256,43 +2528,16 @@ export class LibrarySyncService {
         versionCount: librarySnapshots.versionCount,
       })
       .from(librarySnapshots)
-      .where(
-        and(
-          eq(librarySnapshots.serverId, serverId),
-          eq(librarySnapshots.libraryId, libraryId),
-          gte(librarySnapshots.snapshotTime, today),
-          lt(librarySnapshots.snapshotTime, tomorrow)
-        )
-      )
-      .limit(1);
-
-    // Update existing snapshot if this one has more/better data, otherwise insert
-    // Note: Don't update snapshotTime - TimescaleDB doesn't allow updates that
-    // would move a row to a different chunk (causes constraint_1 violation)
-    if (existing && stats.itemCount >= existing.itemCount) {
+      .where(ofToday);
+    const [first] = existing;
+    if (first) {
       // Identical stats rewrite nothing - mirrors the upsertItems setWhere
       // guard, so unchanged libraries stop leaving a dead tuple per sync
       const keys = Object.keys(stats) as (keyof SnapshotStats)[];
-      if (keys.every((k) => existing[k] === stats[k])) {
-        return { id: existing.id };
+      if (!existing.every((row) => keys.every((k) => row[k] === stats[k]))) {
+        await db.update(librarySnapshots).set(stats).where(ofToday);
       }
-      // The day window it was found in, so only that chunk is opened
-      await db
-        .update(librarySnapshots)
-        .set(stats)
-        .where(
-          and(
-            eq(librarySnapshots.id, existing.id),
-            gte(librarySnapshots.snapshotTime, today),
-            lt(librarySnapshots.snapshotTime, tomorrow)
-          )
-        );
-      return { id: existing.id };
-    }
-
-    // No existing snapshot today, or existing has more items (don't overwrite with partial data)
-    if (existing) {
-      return { id: existing.id };
+      return { id: first.id };
     }
 
     const [snapshot] = await db
@@ -2308,10 +2553,21 @@ export class LibrarySyncService {
     return { id: snapshot!.id };
   }
 
+  private async lastSnapshotHasFiles(serverId: string, libraryId: string): Promise<boolean> {
+    const [last] = await db
+      .select({ totalSize: librarySnapshots.totalSize })
+      .from(librarySnapshots)
+      .where(
+        and(eq(librarySnapshots.serverId, serverId), eq(librarySnapshots.libraryId, libraryId))
+      )
+      .orderBy(desc(librarySnapshots.snapshotTime))
+      .limit(1);
+    return last !== undefined && last.totalSize > 0;
+  }
+
   /**
-   * Rebuild a snapshot from current library_items in the database.
-   * Used after incremental syncs that added items — the DB has accurate
-   * totals after upserts, so we aggregate directly from it.
+   * Rebuild today's snapshot from current library_items in the database, which
+   * has accurate totals once a sync has stored what it read.
    */
   private async rebuildSnapshotFromDb(
     serverId: string,
@@ -2401,69 +2657,22 @@ export class LibrarySyncService {
   }
 
   /**
-   * Copy the most recent snapshot to today if one doesn't already exist.
-   * Used during incremental syncs when nothing changed — the library stats
-   * are identical, but the growth timeline needs a data point for today.
+   * A day without changes still needs its row, or the growth timeline has a gap. It is counted
+   * from the stored rows, not copied from the last one, so a snapshot that was ever off is right
+   * again the next day.
    */
-  private async copyLastSnapshot(
+  private async ensureTodaysSnapshot(
     serverId: string,
     libraryId: string
   ): Promise<{ id: string } | null> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    // Already have a snapshot today? Nothing to do.
     const [existing] = await db
       .select({ id: librarySnapshots.id })
       .from(librarySnapshots)
-      .where(
-        and(
-          eq(librarySnapshots.serverId, serverId),
-          eq(librarySnapshots.libraryId, libraryId),
-          gte(librarySnapshots.snapshotTime, today),
-          lt(librarySnapshots.snapshotTime, tomorrow)
-        )
-      )
+      .where(snapshotsOfToday(serverId, libraryId))
       .limit(1);
-
-    if (existing) return { id: existing.id };
-
-    const latest = await latestSnapshotFor(serverId, libraryId);
-
-    if (!latest) return null;
-
-    // Insert a copy with today's timestamp
-    const [copy] = await db
-      .insert(librarySnapshots)
-      .values({
-        serverId,
-        libraryId,
-        snapshotTime: new Date(),
-        itemCount: latest.itemCount,
-        totalSize: latest.totalSize,
-        movieCount: latest.movieCount,
-        episodeCount: latest.episodeCount,
-        seasonCount: latest.seasonCount,
-        showCount: latest.showCount,
-        musicCount: latest.musicCount,
-        count8k: latest.count8k,
-        count4k: latest.count4k,
-        count1440p: latest.count1440p,
-        count1080p: latest.count1080p,
-        count720p: latest.count720p,
-        count480p: latest.count480p,
-        countSd: latest.countSd,
-        hevcCount: latest.hevcCount,
-        h264Count: latest.h264Count,
-        av1Count: latest.av1Count,
-        countHighQuality: latest.countHighQuality,
-        versionCount: latest.versionCount,
-      })
-      .returning({ id: librarySnapshots.id });
-
-    return { id: copy!.id };
+    if (existing) return existing;
+    if (await getHeavyOpsStatus()) return null;
+    return this.rebuildSnapshotFromDb(serverId, libraryId);
   }
 
   /**
@@ -2492,22 +2701,25 @@ export class LibrarySyncService {
   }
 
   /**
-   * Cheap COUNT(*) of active (non-tombstoned) items for a library, used by the
-   * count-mismatch escalation. Raw SQL (not db.select) so it never disturbs the
-   * ordering of the query-builder select calls elsewhere in a sync run.
+   * Active (non-tombstoned) rows of a library at each level. The server's total for a section
+   * counts shows, movies or artists and never what is under them, which shares the library_id.
+   * Raw SQL (not db.select) so it never disturbs the ordering of the query-builder select calls
+   * elsewhere in a sync run.
    */
-  private async getActiveItemCount(serverId: string, libraryId: string): Promise<number> {
-    // Top-level items only: the server's totalCount for a section counts
-    // shows/movies/artists, never their episodes/tracks/seasons/albums, and those
-    // leaves share this library_id - counting them here would make the
-    // mismatch check fire on every sync of a non-flat library.
+  private async countStoredItems(serverId: string, libraryId: string): Promise<LibraryCounts> {
     const result = await db.execute(sql`
-      SELECT count(*)::int AS count FROM library_items
+      SELECT ${sql.join(
+        LIBRARY_LEVELS.map(
+          (level) =>
+            sql`count(*) FILTER (WHERE ${storedLevelCondition(level)})::int AS ${sql.identifier(level)}`
+        ),
+        sql`, `
+      )}
+      FROM library_items
       WHERE server_id = ${serverId} AND library_id = ${libraryId} AND removed_at IS NULL
-        AND media_type NOT IN ('episode', 'track', 'season', 'album')
     `);
-    const row = result?.rows?.[0] as { count: number } | undefined;
-    return row?.count ?? 0;
+    const row = result?.rows?.[0] as LibraryCounts | undefined;
+    return { items: row?.items ?? 0, containers: row?.containers ?? 0, leaves: row?.leaves ?? 0 };
   }
 
   /** Post-sync check: is the local active count short of the server total by more than the accepted shortfall plus tolerance? */
@@ -2518,14 +2730,18 @@ export class LibrarySyncService {
     tolerance: number,
     acceptedShortfall: number
   ): Promise<boolean> {
-    const postSyncCount = await this.getActiveItemCount(serverId, libraryId);
+    const { items: postSyncCount } = await this.countStoredItems(serverId, libraryId);
     return totalCount - postSyncCount - acceptedShortfall > tolerance;
   }
 
   /**
-   * Get existing item keys for a library (for delta detection)
+   * Get existing item keys for a library, or for one level of it (for delta detection)
    */
-  private async getPreviousItemKeys(serverId: string, libraryId: string): Promise<Set<string>> {
+  private async getPreviousItemKeys(
+    serverId: string,
+    libraryId: string,
+    level?: LibraryLevel
+  ): Promise<Set<string>> {
     const rows = await db
       .select({ ratingKey: libraryItems.ratingKey })
       .from(libraryItems)
@@ -2533,7 +2749,8 @@ export class LibrarySyncService {
         and(
           eq(libraryItems.serverId, serverId),
           eq(libraryItems.libraryId, libraryId),
-          isNull(libraryItems.removedAt)
+          isNull(libraryItems.removedAt),
+          level && storedLevelCondition(level)
         )
       );
 
@@ -2543,8 +2760,7 @@ export class LibrarySyncService {
   /**
    * A listing can leave out items the server still has (Jellyfin 12 folded
    * collection members into their box set), so every key the scan did not see
-   * is checked by id before it is tombstoned. When the check itself fails the
-   * items stay until the next scan.
+   * is checked by id before it is tombstoned.
    */
   private async confirmRemovals(
     client: ReturnType<typeof createMediaServerClient>,
@@ -2553,22 +2769,30 @@ export class LibrarySyncService {
   ): Promise<string[]> {
     if (missingKeys.length === 0) return missingKeys;
 
-    let stillPresent: Set<string>;
-    try {
-      stillPresent = await client.findExistingRatingKeys(missingKeys, library);
-    } catch (err) {
-      console.warn(
-        `[LibrarySync] ${library.name}: could not confirm ${missingKeys.length} removals, keeping the items until the next scan:`,
-        err
-      );
-      return [];
-    }
+    const stillPresent = await client.findExistingRatingKeys(missingKeys, library);
     if (stillPresent.size > 0) {
       console.warn(
         `[LibrarySync] ${library.name}: listing left out ${stillPresent.size} of ${missingKeys.length} missing items the server still has - keeping them`
       );
     }
     return missingKeys.filter((k) => !stillPresent.has(k));
+  }
+
+  /** confirmRemovals where the items can stay until a later scan: null when the check itself failed. */
+  private async tryConfirmRemovals(
+    client: ReturnType<typeof createMediaServerClient>,
+    library: { id: string; name: string; type: string },
+    missingKeys: string[]
+  ): Promise<string[] | null> {
+    try {
+      return await this.confirmRemovals(client, library, missingKeys);
+    } catch (err) {
+      console.warn(
+        `[LibrarySync] ${library.name}: could not confirm ${missingKeys.length} removals, keeping the items until the next scan:`,
+        err
+      );
+      return null;
+    }
   }
 
   /**
@@ -2598,7 +2822,7 @@ export class LibrarySyncService {
         AND old.rating_key NOT IN (SELECT jsonb_array_elements_text(${keys}::jsonb))
     `);
     const candidates = (result.rows as { rating_key: string }[]).map((row) => row.rating_key);
-    const gone = await this.confirmRemovals(client, library, candidates);
+    const gone = (await this.tryConfirmRemovals(client, library, candidates)) ?? [];
     await this.markItemsRemoved(serverId, library.id, gone, touchedMediaIds);
     if (gone.length > 0) {
       console.log(`[LibrarySync] ${library.name}: replaced copies retired: ${gone.length}`);
@@ -2684,6 +2908,7 @@ export class LibrarySyncService {
 
     const BATCH_SIZE = 100;
     const touchedMediaIds: Array<string | null> = [];
+    const touchedLibraryIds = new Set<string>();
     for (let i = 0; i < ratingKeys.length; i += BATCH_SIZE) {
       const batch = ratingKeys.slice(i, i + BATCH_SIZE);
       const rows = await db.transaction(async (tx) => {
@@ -2698,7 +2923,11 @@ export class LibrarySyncService {
               isNull(libraryItems.removedAt)
             )
           )
-          .returning({ id: libraryItems.id, mediaId: libraryItems.mediaId });
+          .returning({
+            id: libraryItems.id,
+            mediaId: libraryItems.mediaId,
+            libraryId: libraryItems.libraryId,
+          });
         await this.tombstoneVersionsForItems(
           tx,
           updated.map((r) => r.id)
@@ -2706,9 +2935,19 @@ export class LibrarySyncService {
         return updated;
       });
       touchedMediaIds.push(...rows.map((r) => r.mediaId));
+      for (const row of rows) touchedLibraryIds.add(row.libraryId);
     }
 
     await this.recomputeLatestAddedAt(touchedMediaIds);
+    // The sync that follows finds these already gone, and may have nothing else to recount for
+    for (const libraryId of touchedLibraryIds) {
+      this.armTrailingSnapshotRebuild(
+        `${serverId}:${libraryId}`,
+        serverId,
+        libraryId,
+        SNAPSHOT_REBUILD_MIN_INTERVAL_MS
+      );
+    }
 
     try {
       await this.linkEventReplacements(serverId, new Date(Date.now() - REPLACEMENT_LINK_WINDOW_MS));
@@ -2742,6 +2981,10 @@ export class LibrarySyncService {
           AND act.replaces_library_item_id IS NULL
           AND act.media_id IS NOT NULL
           AND act.first_seen_at >= ${newRowsSince}
+          -- both follow from the window, in the form idx_library_items_seen_active and
+          -- idx_library_items_removed can answer
+          AND COALESCE(act.first_seen_at, act.created_at) >= ${newRowsSince}
+          AND old.removed_at >= ${new Date(newRowsSince.getTime() - REPLACEMENT_LINK_WINDOW_MS)}
           AND old.removed_at IS NOT NULL
           AND old.removed_source = 'event'
           AND old.removed_at BETWEEN act.first_seen_at - ${REPLACEMENT_LINK_WINDOW_MS / 1000} * interval '1 second'
@@ -2786,10 +3029,7 @@ export class LibrarySyncService {
    * versions - and since revival clears the fingerprint trigger, nothing
    * would ever repair it.
    */
-  private async tombstoneVersionsForItems(
-    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-    itemIds: string[]
-  ): Promise<void> {
+  private async tombstoneVersionsForItems(tx: Transaction, itemIds: string[]): Promise<void> {
     if (itemIds.length === 0) return;
     const idList = sql.join(
       itemIds.map((id) => sql`${id}::uuid`),
@@ -2846,39 +3086,23 @@ export class LibrarySyncService {
   }
 
   /**
-   * Detect and remove items/snapshots for libraries that no longer exist on the media server.
-   *
-   * When users move content between libraries or delete/recreate libraries,
-   * items get new IDs and the old libraryId entries become orphans.
+   * Removes the items of libraries that no longer exist on the server. Their snapshots stay, so the
+   * storage and growth charts keep the days the library was there. Today's drops to zero, as a library
+   * that was deleted and added again is counted under its new id today.
    */
   private async cleanupOrphanedLibraries(
     serverId: string,
     currentLibraryIds: Set<string>
   ): Promise<{ removedLibraryIds: string[]; removedItemCount: number }> {
-    // Find distinct library IDs that exist in the DB for this server
-    const itemLibraryRows = await db
+    const libraryRows = await db
       .selectDistinct({ libraryId: libraryItems.libraryId })
       .from(libraryItems)
       .where(eq(libraryItems.serverId, serverId));
+    const orphanedIds = libraryRows
+      .map((row) => row.libraryId)
+      .filter((id) => !currentLibraryIds.has(id));
 
-    const snapshotLibraryRows = await db
-      .selectDistinct({ libraryId: librarySnapshots.libraryId })
-      .from(librarySnapshots)
-      .where(eq(librarySnapshots.serverId, serverId));
-
-    // Combine and subtract current library IDs to find orphans
-    const allDbLibraryIds = new Set<string>();
-    for (const row of itemLibraryRows) allDbLibraryIds.add(row.libraryId);
-    for (const row of snapshotLibraryRows) allDbLibraryIds.add(row.libraryId);
-
-    const orphanedIds = [...allDbLibraryIds].filter((id) => !currentLibraryIds.has(id));
-    if (orphanedIds.length === 0) {
-      return { removedLibraryIds: [], removedItemCount: 0 };
-    }
-
-    // Delete orphaned items and snapshots per library.
     const cleanedIds: string[] = [];
-    let deletedSnapshots = false;
     let removedItemCount = 0;
     const touchedMediaIds: Array<string | null> = [];
 
@@ -2888,39 +3112,17 @@ export class LibrarySyncService {
         const deletedItems = await db
           .delete(libraryItems)
           .where(and(eq(libraryItems.serverId, serverId), eq(libraryItems.libraryId, libraryId)))
-          .returning({ id: libraryItems.id, mediaId: libraryItems.mediaId });
+          .returning({ mediaId: libraryItems.mediaId });
         removedItemCount += deletedItems.length;
         touchedMediaIds.push(...deletedItems.map((i) => i.mediaId));
-
-        await db
-          .delete(librarySnapshots)
-          .where(
-            and(eq(librarySnapshots.serverId, serverId), eq(librarySnapshots.libraryId, libraryId))
-          );
-
         cleanedIds.push(libraryId);
-        if (snapshotLibraryRows.some((row) => row.libraryId === libraryId)) {
-          deletedSnapshots = true;
-        }
+        await this.rebuildSnapshotFromDb(serverId, libraryId);
       } catch (err) {
         console.warn(`[LibrarySync] Failed to clean up orphaned library ${libraryId}:`, err);
       }
     }
 
     await this.recomputeLatestAddedAt(touchedMediaIds);
-
-    if (deletedSnapshots) {
-      try {
-        await db.execute(
-          sql`CALL refresh_continuous_aggregate('library_stats_daily'::regclass, NULL, NULL)`
-        );
-        await db.execute(
-          sql`CALL refresh_continuous_aggregate('content_quality_daily'::regclass, NULL, NULL)`
-        );
-      } catch (err) {
-        console.warn('[LibrarySync] Failed to refresh aggregates after orphan cleanup:', err);
-      }
-    }
 
     return { removedLibraryIds: cleanedIds, removedItemCount };
   }

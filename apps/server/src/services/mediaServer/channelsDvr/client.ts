@@ -1461,6 +1461,19 @@ export class ChannelsDvrClient implements IMediaServerClient {
     throw new Error('Channels DVR has no incremental library listing');
   }
 
+  // Every sync is a full scan, so there are no counts to compare and no single items to look up.
+  async countLibrary(): Promise<NotNeeded> {
+    return NOT_NEEDED;
+  }
+
+  async listRatingKeys(): Promise<NotNeeded> {
+    return NOT_NEEDED;
+  }
+
+  async getItemsByRatingKey(): Promise<NotNeeded> {
+    return NOT_NEEDED;
+  }
+
   // A full scan reads no revision: Channels DVR numbers no library changes.
   async getLibraryRevision(): Promise<NotNeeded> {
     return NOT_NEEDED;

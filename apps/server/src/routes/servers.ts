@@ -7,6 +7,7 @@ import { APIError } from 'better-auth/api';
 import { eq, inArray, and, isNull } from 'drizzle-orm';
 import {
   createServerSchema,
+  serverIdFilterSchema,
   serverIdParamSchema,
   reorderServersSchema,
   updateServerSchema,
@@ -36,7 +37,13 @@ import {
   verifyServerAdmin,
 } from '../services/mediaServer/index.js';
 import { readServerFacts } from '../services/mediaServer/byServerType.js';
-import { getServerLiveStats, getServerResourceStats } from '../services/serverLiveStats.js';
+import {
+  clearServersLiveStats,
+  forgetServerLiveStats,
+  getServerLiveStats,
+  getServerResourceStats,
+  getServersLiveStats,
+} from '../services/serverLiveStats.js';
 import { clearRelayUsers } from '../services/channelsDvrRelays.js';
 import {
   connectedServerConflict,
@@ -54,9 +61,15 @@ import { liveServerCondition, HISTORICAL_EDIT_MESSAGE } from '../services/liveSe
 import { enqueueLibrarySync } from '../jobs/librarySyncQueue.js';
 import { installedVersionOf } from '../jobs/serverUpdateChecker.js';
 import { publishServersChanged } from '../jobs/poller/database.js';
+import { isPollerRunning } from '../jobs/poller/index.js';
 import { followServerOnBuiltInRequestService } from '../services/requests/store.js';
 import { getSetting } from '../services/settings.js';
-import { buildServerAccessCondition, hasServerAccess } from '../utils/serverFiltering.js';
+import {
+  buildMultiServerCondition,
+  buildServerAccessCondition,
+  hasServerAccess,
+  resolveServerIds,
+} from '../utils/serverFiltering.js';
 import { serverOrderBy } from '../utils/serverOrder.js';
 
 function getDispatcharrAuthMode(token?: string | null): 'token' | 'credentials' {
@@ -104,6 +117,9 @@ export const serverRoutes: FastifyPluginAsync = async (app) => {
   const readServers = { preHandler: [app.requirePermission('servers', 'read')] };
   const readMedia = { preHandler: [app.requirePermission('media', 'read')] };
   const writeServers = { preHandler: [app.requirePermission('servers', 'write')] };
+
+  app.addHook('onClose', async () => clearServersLiveStats());
+
   /**
    * GET /servers - List connected servers
    * Returns all servers (without tokens) for the authenticated user
@@ -567,6 +583,7 @@ export const serverRoutes: FastifyPluginAsync = async (app) => {
 
     if (newDispatcharrUser !== undefined) clearRelayUsers();
     await publishServersChanged();
+    if (urlChanging || keyChanging) await forgetServerLiveStats(app.redis, id);
 
     if (connectorConfigChanged) {
       if (newUrl !== undefined) {
@@ -687,6 +704,7 @@ export const serverRoutes: FastifyPluginAsync = async (app) => {
     if (lockout) return reply.badRequest(lockout);
 
     await deleteServer(id, app.redis);
+    await forgetServerLiveStats(app.redis, id);
     return { success: true };
   });
 
@@ -829,6 +847,7 @@ export const serverRoutes: FastifyPluginAsync = async (app) => {
     const updated = body.data.historical
       ? await markServerHistorical(server)
       : await resumeServer(server);
+    await forgetServerLiveStats(app.redis, server.id);
 
     return {
       id: updated.id,
@@ -1004,6 +1023,32 @@ export const serverRoutes: FastifyPluginAsync = async (app) => {
       );
     const unavailable = results.filter((r) => r.failed).map((r) => r.server.name);
     return { users, unavailable };
+  });
+
+  /**
+   * GET /servers/live-stats - Live CPU, RAM and bandwidth of several servers in one reply.
+   * A server that does not answer is shown by its last reading and holds nothing up. Servers
+   * the caller may not see are left out.
+   */
+  app.get('/live-stats', readServers, async (request, reply) => {
+    const query = serverIdFilterSchema.pick({ serverIds: true }).safeParse(request.query);
+    if (!query.success) {
+      return reply.badRequest('Invalid server ID');
+    }
+
+    const serverIds = resolveServerIds(request.user, undefined, query.data.serverIds);
+    const rows = await db
+      .select({
+        id: servers.id,
+        type: servers.type,
+        url: servers.url,
+        token: servers.token,
+        historicalAt: servers.historicalAt,
+      })
+      .from(servers)
+      .where(buildMultiServerCondition(serverIds, servers.id));
+
+    return getServersLiveStats(app.redis, rows, isPollerRunning());
   });
 
   /**

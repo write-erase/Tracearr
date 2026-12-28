@@ -32,6 +32,15 @@ vi.mock('../mediaServer/index.js', () => ({
   createMediaServerClient: vi.fn(),
 }));
 
+// The comparison with stored rows runs on real Postgres in librarySyncUnchangedRows
+vi.mock('../library/changedItems.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../library/changedItems.js')>()),
+  ratingKeysToWrite: vi.fn(
+    async (_serverId: string, rows: { ratingKey: string }[]) =>
+      new Set(rows.map((row) => row.ratingKey))
+  ),
+}));
+
 vi.mock('../library/mediaResolutionService.js', () => ({
   resolveMediaBatch: vi.fn().mockResolvedValue(new Map()),
   reconcileMediaDuplicates: vi.fn().mockResolvedValue(0),
@@ -90,7 +99,7 @@ vi.mock('../../db/timescale.js', async (importOriginal) => ({
 // Import after mocking
 import { db } from '../../db/client.js';
 import { renderSql } from '../../test/helpers.js';
-import { libraries as librariesTable } from '../../db/schema.js';
+import { libraries as librariesTable, libraryItems } from '../../db/schema.js';
 import { createMediaServerClient } from '../mediaServer/index.js';
 import { reconcileMediaDuplicates, resolveMediaBatch } from '../library/mediaResolutionService.js';
 import {
@@ -124,8 +133,13 @@ import {
 } from '../librarySync.js';
 import { MEDIA_BUFFER_CAP } from '../library/mediaAnnounce.js';
 import { flushMediaAnnounceRun } from '../library/mediaAnnounceFlush.js';
-import { NOT_NEEDED, type MediaLibraryItem } from '../mediaServer/types.js';
-import { fakePlexClient } from '../../test/mediaServerFakes.js';
+import {
+  NOT_NEEDED,
+  type LibraryCounts,
+  type MediaLibraryItem,
+  type SyncCursor,
+} from '../mediaServer/types.js';
+import { fakeJellyfinClient, fakePlexClient } from '../../test/mediaServerFakes.js';
 import type { LibrarySyncProgress } from '@tracearr/shared';
 import type { Redis } from 'ioredis';
 
@@ -393,21 +407,38 @@ function mockMediaServerClient(options: {
   totalCountSince?: number;
   leavesSince?: MediaLibraryItem[];
   leavesCountSince?: number;
+  albumsSince?: MediaLibraryItem[];
+  serverType?: 'plex' | 'jellyfin';
 }) {
-  const client = fakePlexClient({
+  const isPlex = options.serverType !== 'jellyfin';
+  const totalCount = options.totalCount ?? options.items?.length ?? 0;
+  const totalCountSince = options.totalCountSince ?? options.itemsSince?.length ?? 0;
+  const leavesCountSince = options.leavesCountSince ?? options.leavesSince?.length ?? 0;
+  const albumsSince = options.albumsSince ?? [];
+  const client = (isPlex ? fakePlexClient : fakeJellyfinClient)({
     getLibraries: vi.fn().mockResolvedValue(options.libraries ?? [createMockLibrary()]),
     getLibraryItems: vi.fn().mockResolvedValue({
       items: options.items ?? [],
-      totalCount: options.totalCount ?? options.items?.length ?? 0,
+      totalCount,
     }),
     getLibraryItemsSince: vi.fn().mockResolvedValue({
       items: options.itemsSince ?? [],
-      totalCount: options.totalCountSince ?? options.itemsSince?.length ?? 0,
+      totalCount: totalCountSince,
       feed: NOT_NEEDED,
     }),
     getLibraryLeavesSince: vi.fn().mockResolvedValue({
       items: options.leavesSince ?? [],
-      totalCount: options.leavesCountSince ?? options.leavesSince?.length ?? 0,
+      totalCount: leavesCountSince,
+    }),
+    ...(isPlex && {
+      countLibrary: vi.fn(async (_library: unknown, since?: SyncCursor) =>
+        since
+          ? { items: totalCountSince, containers: albumsSince.length, leaves: leavesCountSince }
+          : { items: totalCount, containers: 0, leaves: 0 }
+      ),
+      getLibraryAlbumsSince: vi
+        .fn()
+        .mockResolvedValue({ items: albumsSince, totalCount: albumsSince.length }),
     }),
   });
   vi.mocked(createMediaServerClient).mockReturnValue(client);
@@ -430,7 +461,9 @@ function syncStateReads(lastSyncedAt: string, lastItemCount: string) {
     .mockResolvedValueOnce(lastItemCount)
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce(null)
-    .mockResolvedValueOnce('4');
+    .mockResolvedValueOnce('4')
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(lastSyncedAt);
 }
 
 /**
@@ -452,10 +485,6 @@ function setupSelectForIncrementalTest(mockServer: ReturnType<typeof createMockS
             if (selectCallCount === 1) return Promise.resolve([mockServer]);
             return Promise.resolve([]);
           });
-        // copyLastSnapshot's "find the most recent snapshot" query chains .orderBy().limit() instead.
-        (whereResult as typeof whereResult & { orderBy: typeof vi.fn }).orderBy = vi
-          .fn()
-          .mockReturnValue({ limit: vi.fn().mockResolvedValue([]) });
         return whereResult;
       }),
       limit: vi.fn().mockImplementation(() => {
@@ -1327,7 +1356,7 @@ describe('LibrarySyncService', () => {
 
       const results = await service.syncServer(mockServer.id);
 
-      expect(client.getLibraryItems).toHaveBeenCalledTimes(3); // count probe + 2 pages
+      expect(client.getLibraryItems).toHaveBeenCalledTimes(2);
       expect(results[0]!.itemsProcessed).toBe(1);
       expect(results[0]!.itemsAdded).toBe(1);
     });
@@ -1360,10 +1389,13 @@ describe('LibrarySyncService', () => {
           libraries: [createMockLibrary({ id: '1', name: 'Movies' })],
           totalCount: 300,
         });
+        let firstAnsweredAt = 0;
+        let restMs = 0;
         client.getLibraryItems = vi.fn().mockImplementation(async (_id: string, opts?: unknown) => {
           const { offset } = (opts ?? {}) as { offset?: number };
-          if (offset === undefined) return { items: [], totalCount: 300 };
+          if (offset !== 0) restMs = Date.now() - firstAnsweredAt;
           if (pageMs > 0) await new Promise((resolve) => setTimeout(resolve, pageMs));
+          if (offset === 0) firstAnsweredAt = Date.now();
           return {
             items: [createMockLibraryItem({ ratingKey: `item-${offset}` })],
             totalCount: 300,
@@ -1371,25 +1403,18 @@ describe('LibrarySyncService', () => {
           };
         });
 
-        const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
         await service.syncServer(mockServer.id);
-        expect(client.getLibraryItems).toHaveBeenCalledTimes(3);
-        return setTimeoutSpy.mock.calls
-          .map(([, ms]) => ms)
-          .filter((ms): ms is number => typeof ms === 'number' && ms > 0 && ms <= 150);
+        expect(client.getLibraryItems).toHaveBeenCalledTimes(2);
+        return restMs;
       }
 
-      it('waits the full pause after a page the server answered instantly', async () => {
-        const pauses = await runTwoPageScan(0);
-
-        expect(pauses).toHaveLength(1);
-        expect(pauses[0]).toBeGreaterThan(0);
+      // Timers can fire a millisecond or two short of Date.now()
+      it('rests at least the full pause after a page the server answered instantly', async () => {
+        expect(await runTwoPageScan(0)).toBeGreaterThanOrEqual(145);
       });
 
-      it('adds no pause after a page that took longer than the pause', async () => {
-        const pauses = await runTwoPageScan(200);
-
-        expect(pauses).toEqual([]);
+      it('rests as long as a slow page took to answer', async () => {
+        expect(await runTwoPageScan(400)).toBeGreaterThanOrEqual(395);
       });
     });
 
@@ -1816,6 +1841,32 @@ describe('LibrarySyncService', () => {
       expect(updateChain.where).toHaveBeenCalled();
     });
 
+    it('recounts the snapshots of the libraries it removed from, for a sync that finds nothing else', async () => {
+      vi.useFakeTimers();
+      try {
+        const service = new LibrarySyncService();
+        const rebuild = vi
+          .spyOn(
+            service as unknown as {
+              rebuildSnapshotFromDb: (serverId: string, libraryId: string) => Promise<null>;
+            },
+            'rebuildSnapshotFromDb'
+          )
+          .mockResolvedValue(null);
+        mockTombstoneTransaction([
+          { id: 'item-1', mediaId: null, libraryId: 'tv' },
+          { id: 'item-2', mediaId: null, libraryId: 'tv' },
+        ]);
+
+        await service.tombstoneItemsByRatingKey('srv-1', ['rk-1', 'rk-2']);
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+        expect(rebuild.mock.calls).toEqual([['srv-1', 'tv']]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('handles an empty ratingKeys array as a no-op', async () => {
       const service = new LibrarySyncService();
       await service.tombstoneItemsByRatingKey(randomUUID(), []);
@@ -2065,7 +2116,7 @@ describe('LibrarySyncService', () => {
     });
 
     it('does full scan when totalCount < lastItemCount', async () => {
-      const mockServer = createMockServer({ id: serverId });
+      const mockServer = createMockServer({ id: serverId, type: 'jellyfin' });
       const mockItems = [createMockLibraryItem({ ratingKey: 'item-1' })];
       // Redis says we had 100 items, but server now reports 90 — items were removed
       const mockRedis = createMockRedis({
@@ -2079,6 +2130,7 @@ describe('LibrarySyncService', () => {
       mockTransaction();
 
       const client = mockMediaServerClient({
+        serverType: 'jellyfin',
         libraries: [createMockLibrary()],
         items: mockItems,
         totalCount: 90, // fewer than lastItemCount=100
@@ -2096,7 +2148,7 @@ describe('LibrarySyncService', () => {
     });
 
     it('escalates to full scan when local active count drifts past the server total', async () => {
-      const mockServer = createMockServer({ id: serverId });
+      const mockServer = createMockServer({ id: serverId, type: 'jellyfin' });
       const mockItems = [createMockLibraryItem({ ratingKey: 'item-1' })];
       const mockRedis = createMockRedis({
         // 20 min ago: outside COUNT_CHECK_MIN_INTERVAL_MS so the drift check runs
@@ -2107,12 +2159,13 @@ describe('LibrarySyncService', () => {
       setupSelectForIncrementalTest(mockServer);
       // Server still reports 10, but the DB has 20 active rows - a same-cycle
       // remove+add that incremental sync alone would never surface.
-      vi.mocked(db.execute).mockResolvedValueOnce({ rows: [{ count: 20 }] } as never);
+      vi.mocked(db.execute).mockResolvedValueOnce({ rows: [{ items: 20 }] } as never);
       mockInsertChain([{ id: randomUUID() }]);
       mockDeleteChain();
       mockTransaction();
 
       const client = mockMediaServerClient({
+        serverType: 'jellyfin',
         libraries: [createMockLibrary()],
         items: mockItems,
         totalCount: 10,
@@ -2130,7 +2183,7 @@ describe('LibrarySyncService', () => {
     });
 
     it('escalates to full scan when an incremental sync finds no changes but the local active count is still below the server total (wrong tombstone)', async () => {
-      const mockServer = createMockServer({ id: serverId });
+      const mockServer = createMockServer({ id: serverId, type: 'jellyfin' });
       const mockItems = [createMockLibraryItem({ ratingKey: 'item-1' })];
       const mockRedis = createMockRedis({
         // 20 min ago: outside COUNT_CHECK_MIN_INTERVAL_MS so the drift check runs
@@ -2140,12 +2193,13 @@ describe('LibrarySyncService', () => {
 
       setupSelectForIncrementalTest(mockServer);
       // A wrong tombstone: only 10 active rows remain locally, before and after the sync.
-      vi.mocked(db.execute).mockResolvedValue({ rows: [{ count: 10 }] } as never);
+      vi.mocked(db.execute).mockResolvedValue({ rows: [{ items: 10 }] } as never);
       mockInsertChain([{ id: randomUUID() }]);
       mockDeleteChain();
       mockTransaction();
 
       const client = mockMediaServerClient({
+        serverType: 'jellyfin',
         libraries: [createMockLibrary()],
         items: mockItems,
         totalCount: 20,
@@ -2170,8 +2224,37 @@ describe('LibrarySyncService', () => {
       });
     });
 
+    it('scans in full for a total above the stored rows, whatever the next read of it says', async () => {
+      const mockServer = createMockServer({ id: serverId, type: 'jellyfin' });
+      initLibrarySyncRedis(
+        createMockRedis({
+          // 20 min ago: outside COUNT_CHECK_MIN_INTERVAL_MS so the drift check runs
+          get: syncStateReads(new Date(Date.now() - 20 * 60_000).toISOString(), '20'),
+        })
+      );
+      setupSelectForIncrementalTest(mockServer);
+      vi.mocked(db.execute).mockResolvedValue({ rows: [{ items: 20 }] } as never);
+      mockInsertChain([{ id: randomUUID() }]);
+      mockDeleteChain();
+      mockTransaction();
+      const client = mockMediaServerClient({
+        serverType: 'jellyfin',
+        libraries: [createMockLibrary()],
+        items: [createMockLibraryItem({ ratingKey: 'item-1' })],
+        totalCount: 19,
+      });
+      vi.mocked(client.getLibraryItems).mockResolvedValueOnce({ items: [], totalCount: 26 });
+
+      await new LibrarySyncService().syncServer(serverId);
+
+      expect(vi.mocked(client.getLibraryItems).mock.calls).toEqual([
+        ['1', { offset: 0, limit: 1, libraryType: 'movie' }],
+        ['1', { offset: 0, limit: 200, libraryType: 'movie' }],
+      ]);
+    });
+
     it('never escalates a music library, even with a local active count far below the server total', async () => {
-      const mockServer = createMockServer({ id: serverId });
+      const mockServer = createMockServer({ id: serverId, type: 'jellyfin' });
       const mockRedis = createMockRedis({
         // 20 min ago: the drift check window is open, yet music must still not escalate
         get: syncStateReads(new Date(Date.now() - 20 * 60_000).toISOString(), '20'),
@@ -2180,13 +2263,14 @@ describe('LibrarySyncService', () => {
 
       setupSelectForIncrementalTest(mockServer);
       // Same gap as the wrong-tombstone case above, but for music this must never escalate.
-      vi.mocked(db.execute).mockResolvedValue({ rows: [{ count: 5 }] } as never);
+      vi.mocked(db.execute).mockResolvedValue({ rows: [{ items: 5 }] } as never);
       mockInsertChain([{ id: randomUUID() }]);
       mockDeleteChain();
       mockTransaction();
 
       const client = mockMediaServerClient({
-        libraries: [createMockLibrary({ type: 'artist' })],
+        serverType: 'jellyfin',
+        libraries: [createMockLibrary({ type: 'music' })],
         totalCount: 20,
       });
 
@@ -2198,7 +2282,7 @@ describe('LibrarySyncService', () => {
         '1',
         { kind: 'date', since: expect.any(Date) },
         {
-          libraryType: 'artist',
+          libraryType: 'music',
         }
       );
       expect(client.getLibraryItems).not.toHaveBeenCalledWith('1', {
@@ -2208,36 +2292,31 @@ describe('LibrarySyncService', () => {
       });
     });
 
-    it('counts only top-level items for the mismatch check, never episodes, tracks, seasons or albums', async () => {
+    it('counts episodes, tracks, seasons and albums apart from the top-level items', async () => {
       // A TV library's server total counts shows only; local episodes share
       // the library_id and must not inflate the local side of the check or
       // every sync of a non-flat library would escalate to a full scan.
       const service = new LibrarySyncService();
-      const countQueries: string[] = [];
-      vi.mocked(db.execute).mockImplementationOnce(((query: unknown) => {
-        const text = renderSql(query as never).sql.replace(/\s+/g, ' ');
-        if (text.includes('count(*)') && text.includes('library_items')) {
-          countQueries.push(text);
-          return Promise.resolve({ rows: [{ count: 5 }] });
-        }
-        return Promise.resolve({ rows: [] });
-      }) as never);
+      vi.mocked(db.execute).mockResolvedValueOnce({
+        rows: [{ items: 5, containers: 7, leaves: 90 }],
+      } as never);
 
-      await (
+      const counts = await (
         service as unknown as {
-          getActiveItemCount: (serverId: string, libraryId: string) => Promise<number>;
+          countStoredItems: (serverId: string, libraryId: string) => Promise<LibraryCounts>;
         }
-      ).getActiveItemCount('server-1', 'lib-1');
+      ).countStoredItems('server-1', 'lib-1');
 
-      expect(countQueries).toHaveLength(1);
-      expect(countQueries[0]).toContain(
-        "media_type NOT IN ('episode', 'track', 'season', 'album')"
+      expect(counts).toEqual({ items: 5, containers: 7, leaves: 90 });
+      const query = renderSql(vi.mocked(db.execute).mock.calls[0]?.[0] as SQL).sql;
+      expect(query.replace(/\s+/g, ' ')).toContain(
+        "count(*) FILTER (WHERE media_type NOT IN ('episode', 'track', 'season', 'album'))::int AS items"
       );
-      expect(countQueries[0]).toContain('removed_at IS NULL');
+      expect(query).toContain('removed_at IS NULL');
     });
 
     it('stays on the incremental path when local active count matches the server total', async () => {
-      const mockServer = createMockServer({ id: serverId });
+      const mockServer = createMockServer({ id: serverId, type: 'jellyfin' });
       const newItem = createMockLibraryItem({ ratingKey: 'new-item' });
       const mockRedis = createMockRedis({
         // 20 min ago: outside COUNT_CHECK_MIN_INTERVAL_MS so both count probes run
@@ -2248,10 +2327,10 @@ describe('LibrarySyncService', () => {
       setupSelectForIncrementalTest(mockServer);
       // Growth: pre-sync count (5) trails the server total (6), the incremental sync catches it up.
       vi.mocked(db.execute)
-        .mockResolvedValueOnce({ rows: [{ count: 5 }] } as never)
+        .mockResolvedValueOnce({ rows: [{ items: 5 }] } as never)
         // retireReplacedCopies: no other live copy of the synced media
         .mockResolvedValueOnce({ rows: [] } as never)
-        .mockResolvedValueOnce({ rows: [{ count: 6 }] } as never)
+        .mockResolvedValueOnce({ rows: [{ items: 6 }] } as never)
         // Fallback: rebuildSnapshotFromDb's aggregate query
         .mockResolvedValue({
           rows: [
@@ -2280,6 +2359,7 @@ describe('LibrarySyncService', () => {
       mockTransaction();
 
       const client = mockMediaServerClient({
+        serverType: 'jellyfin',
         libraries: [createMockLibrary()],
         items: [],
         totalCount: 6,
@@ -2305,7 +2385,7 @@ describe('LibrarySyncService', () => {
     });
 
     it('does not run the count-mismatch check on a manual trigger', async () => {
-      const mockServer = createMockServer({ id: serverId });
+      const mockServer = createMockServer({ id: serverId, type: 'jellyfin' });
       const mockItems = [createMockLibraryItem({ ratingKey: 'item-1' })];
       const mockRedis = createMockRedis({
         get: syncStateReads(new Date(Date.now() - 60_000).toISOString(), '1'),
@@ -2318,6 +2398,7 @@ describe('LibrarySyncService', () => {
       mockTransaction();
 
       mockMediaServerClient({
+        serverType: 'jellyfin',
         libraries: [createMockLibrary()],
         items: mockItems,
         totalCount: 1,
@@ -2375,45 +2456,7 @@ describe('LibrarySyncService', () => {
       });
       initLibrarySyncRedis(mockRedis);
 
-      // Select mock: getServer → items from DB → no existing snapshot today
-      let selectCallCount = 0;
-      vi.mocked(db.select).mockImplementation(() => {
-        selectCallCount++;
-        const chain = {
-          from: vi.fn().mockReturnThis(),
-          innerJoin: vi.fn().mockReturnThis(),
-          where: vi.fn().mockImplementation(() => {
-            if (selectCallCount === 2) {
-              const itemsResult = Promise.resolve([
-                createMockDbItem({
-                  fileSize: 5_000_000_000,
-                  videoResolution: '1080p',
-                  videoCodec: 'h264',
-                  mediaType: 'movie',
-                }),
-              ]);
-              (itemsResult as typeof itemsResult & { limit: typeof vi.fn }).limit = vi
-                .fn()
-                .mockResolvedValue([]);
-              return itemsResult;
-            }
-            const whereResult = Promise.resolve([]);
-            (whereResult as typeof whereResult & { limit: typeof vi.fn }).limit = vi
-              .fn()
-              .mockImplementation(() => {
-                if (selectCallCount === 1) return Promise.resolve([mockServer]);
-                return Promise.resolve([]);
-              });
-            return whereResult;
-          }),
-          limit: vi.fn().mockImplementation(() => {
-            if (selectCallCount === 1) return Promise.resolve([mockServer]);
-            return Promise.resolve([]);
-          }),
-          returning: vi.fn().mockResolvedValue([]),
-        };
-        return chain as never;
-      });
+      setupSelectForIncrementalTest(mockServer);
 
       const insertChain = {
         values: vi.fn().mockReturnThis(),
@@ -2423,12 +2466,10 @@ describe('LibrarySyncService', () => {
       vi.mocked(db.insert).mockReturnValue(insertChain as never);
       mockDeleteChain();
       mockTransaction();
-      // Growth: pre-sync count (5) trails the server total (6), the incremental sync catches it up.
       vi.mocked(db.execute)
         // retireReplacedCopies: no other live copy of the synced media
         .mockResolvedValueOnce({ rows: [] } as never)
-        .mockResolvedValueOnce({ rows: [{ count: 5 }] } as never)
-        .mockResolvedValueOnce({ rows: [{ count: 6 }] } as never)
+        .mockResolvedValueOnce({ rows: [{ items: 6 }] } as never)
         // Fallback: rebuildSnapshotFromDb's aggregate query
         .mockResolvedValue({
           rows: [
@@ -2488,7 +2529,7 @@ describe('LibrarySyncService', () => {
 
       setupSelectForIncrementalTest(mockServer);
       // Local active count matches the server total, both before and after.
-      vi.mocked(db.execute).mockResolvedValue({ rows: [{ count: 5 }] } as never);
+      vi.mocked(db.execute).mockResolvedValue({ rows: [{ items: 5 }] } as never);
       mockInsertChain([]);
       mockDeleteChain();
       mockTransaction();
@@ -2509,7 +2550,7 @@ describe('LibrarySyncService', () => {
       expect(results[0]!.itemsRemoved).toBe(0);
       expect(results[0]!.snapshotId).toBeNull();
       expect(db.transaction).not.toHaveBeenCalled();
-      expect(client.getLibraryItemsSince).toHaveBeenCalledTimes(1);
+      expect(client.getLibraryItemsSince).not.toHaveBeenCalled();
       expect(client.getLibraryLeavesSince).not.toHaveBeenCalled();
       expect(mockRedis.set).toHaveBeenCalled();
     });
@@ -2528,7 +2569,7 @@ describe('LibrarySyncService', () => {
       vi.mocked(db.execute)
         // retireReplacedCopies: no other live copy of the synced media
         .mockResolvedValueOnce({ rows: [] } as never)
-        .mockResolvedValue({ rows: [{ count: 5 }] } as never);
+        .mockResolvedValue({ rows: [{ items: 5 }] } as never);
       mockInsertChain([{ id: randomUUID() }]);
       mockDeleteChain();
       mockTransaction();
@@ -2571,7 +2612,7 @@ describe('LibrarySyncService', () => {
       vi.mocked(db.execute)
         // retireReplacedCopies: no other live copy of the synced media
         .mockResolvedValueOnce({ rows: [] } as never)
-        .mockResolvedValue({ rows: [{ count: 5 }] } as never);
+        .mockResolvedValue({ rows: [{ items: 5 }] } as never);
       mockInsertChain([{ id: randomUUID() }]);
       mockDeleteChain();
       mockTransaction();
@@ -2581,10 +2622,8 @@ describe('LibrarySyncService', () => {
         totalCount: 5,
         itemsSince: [],
         totalCountSince: 0,
+        albumsSince: [newAlbum],
       });
-      client.getLibraryAlbumsSince = vi
-        .fn()
-        .mockResolvedValue({ items: [newAlbum], totalCount: 1 });
 
       const service = new LibrarySyncService();
       const results = await service.syncServer(serverId);
@@ -2602,75 +2641,97 @@ describe('LibrarySyncService', () => {
       ]);
     });
 
-    it('falls back to full scan when getLibraryItemsSince throws', async () => {
+    // Jellyfin's changes come in large pages, so a timeout there does not say a full scan would fail
+    it.each([
+      { serverType: 'plex' as const, error: new Error('API error') },
+      { serverType: 'jellyfin' as const, error: new DOMException('timed out', 'TimeoutError') },
+    ])(
+      'falls back to full scan when a $serverType listing of changes throws $error',
+      async ({ serverType, error }) => {
+        const mockServer = createMockServer({ id: serverId, type: serverType });
+        const mockItems = [createMockLibraryItem({ ratingKey: 'item-1' })];
+        const lastSyncedAt = new Date(Date.now() - 60_000);
+        const mockRedis = createMockRedis({
+          get: syncStateReads(lastSyncedAt.toISOString(), '1'),
+        });
+        initLibrarySyncRedis(mockRedis);
+
+        setupSelectForIncrementalTest(mockServer);
+        mockInsertChain([{ id: randomUUID() }]);
+        mockDeleteChain();
+        mockTransaction();
+
+        const client = mockMediaServerClient({
+          serverType,
+          libraries: [createMockLibrary()],
+          items: mockItems,
+          totalCount: 1,
+          totalCountSince: 1,
+        });
+        // Make incremental fetch throw
+        vi.mocked(client.getLibraryItemsSince).mockRejectedValue(error);
+
+        const service = new LibrarySyncService();
+        const results = await service.syncServer(serverId);
+
+        // Should fall back to full scan
+        expect(client.getLibraryItems).toHaveBeenCalledWith('1', {
+          offset: 0,
+          limit: 200,
+          libraryType: 'movie',
+        });
+        expect(results[0]!.itemsProcessed).toBe(1);
+      }
+    );
+
+    it('fails a Plex library instead of scanning all of it when the server is too busy to answer', async () => {
       const mockServer = createMockServer({ id: serverId });
-      const mockItems = [createMockLibraryItem({ ratingKey: 'item-1' })];
-      const lastSyncedAt = new Date(Date.now() - 60_000);
       const mockRedis = createMockRedis({
-        get: syncStateReads(lastSyncedAt.toISOString(), '1'),
+        get: syncStateReads(new Date(Date.now() - 60_000).toISOString(), '5'),
       });
       initLibrarySyncRedis(mockRedis);
-
       setupSelectForIncrementalTest(mockServer);
       mockInsertChain([{ id: randomUUID() }]);
       mockDeleteChain();
       mockTransaction();
+      const client = mockMediaServerClient({ totalCount: 5, totalCountSince: 1 });
+      vi.mocked(client.getLibraryItemsSince).mockRejectedValue(
+        new DOMException('plex request timed out after 30s', 'TimeoutError')
+      );
 
-      const client = mockMediaServerClient({
-        libraries: [createMockLibrary()],
-        items: mockItems,
-        totalCount: 1,
-      });
-      // Make incremental fetch throw
-      vi.mocked(client.getLibraryItemsSince).mockRejectedValue(new Error('API error'));
+      await expect(new LibrarySyncService().syncServer(serverId)).rejects.toThrow('timed out');
 
-      const service = new LibrarySyncService();
-      const results = await service.syncServer(serverId);
-
-      // Should fall back to full scan
-      expect(client.getLibraryItems).toHaveBeenCalledWith('1', {
-        offset: 0,
-        limit: 200,
-        libraryType: 'movie',
-      });
-      expect(results[0]!.itemsProcessed).toBe(1);
+      expect(client.getLibraryItems).not.toHaveBeenCalled();
+      expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
-    it('stores sync state with 5-minute safety margin', async () => {
+    it('picks up next time from five minutes before this sync started listing', async () => {
       const mockServer = createMockServer({ id: serverId });
-      const mockItems = [createMockLibraryItem({ ratingKey: 'item-1' })];
-      const mockRedis = createMockRedis({
-        get: vi.fn().mockResolvedValue(null),
-      });
+      const mockRedis = createMockRedis();
       initLibrarySyncRedis(mockRedis);
-
       setupSelectForIncrementalTest(mockServer);
       mockInsertChain([{ id: randomUUID() }]);
       mockDeleteChain();
       mockTransaction();
+      const client = mockMediaServerClient({ totalCount: 1 });
 
-      mockMediaServerClient({
-        libraries: [createMockLibrary()],
-        items: mockItems,
-        totalCount: 1,
-      });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const startedAt = Date.now();
+        vi.mocked(client.getLibraryItems).mockImplementation(async () => {
+          vi.setSystemTime(Date.now() + 60 * 60_000);
+          return { items: [createMockLibraryItem()], totalCount: 1 };
+        });
 
-      const beforeSync = Date.now();
-      const service = new LibrarySyncService();
-      await service.syncServer(serverId);
+        await new LibrarySyncService().syncServer(serverId);
 
-      // Redis.set should have been called with the sync state keys
-      const setCalls = vi.mocked(mockRedis.set).mock.calls;
-      // Find the call for LIBRARY_SYNC_LAST key
-      const lastCall = setCalls.find((call) => String(call[0]).includes('sync:last'));
-      expect(lastCall).toBeDefined();
-
-      // The stored timestamp should be ~5 minutes before now
-      const storedTimestamp = new Date(lastCall![1] as string).getTime();
-      const fiveMinutesMs = 5 * 60 * 1000;
-      // Should be roughly (beforeSync - 5min), with some tolerance
-      expect(storedTimestamp).toBeLessThan(beforeSync - fiveMinutesMs + 5000);
-      expect(storedTimestamp).toBeGreaterThan(beforeSync - fiveMinutesMs - 5000);
+        const stored = vi
+          .mocked(mockRedis.set)
+          .mock.calls.find(([key]) => String(key).includes('sync:last'));
+        expect(Date.parse(String(stored?.[1]))).toBe(startedAt - 5 * 60_000);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -2810,7 +2871,6 @@ describe('LibrarySyncService', () => {
       libraries: ReturnType<typeof createMockLibrary>[];
       items: MediaLibraryItem[];
       itemLibraryIds: { libraryId: string }[];
-      snapshotLibraryIds: { libraryId: string }[];
       orphanReturningRows?: unknown[];
     }) {
       let selectCallCount = 0;
@@ -2838,7 +2898,7 @@ describe('LibrarySyncService', () => {
         return chain as never;
       });
 
-      mockSelectDistinctChain([options.itemLibraryIds, options.snapshotLibraryIds]);
+      mockSelectDistinctChain([options.itemLibraryIds]);
       mockInsertChain([{ id: randomUUID() }]);
       mockDeleteChain(options.orphanReturningRows ?? []);
       mockTransaction();
@@ -2847,15 +2907,6 @@ describe('LibrarySyncService', () => {
         items: options.items,
         totalCount: options.items.length,
       });
-    }
-
-    /** Filters out the per-library shortfall COUNT query so these tests only count aggregate-refresh calls. */
-    function countAggregateRefreshCalls(): number {
-      return vi
-        .mocked(db.execute)
-        .mock.calls.filter(([query]) =>
-          renderSql(query as never).sql.includes('refresh_continuous_aggregate')
-        ).length;
     }
 
     it('should not clean up when no orphaned libraries exist', async () => {
@@ -2871,17 +2922,15 @@ describe('LibrarySyncService', () => {
         items: [createMockLibraryItem()],
         // DB has same libraries as server
         itemLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
-        snapshotLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
       });
 
       const service = new LibrarySyncService();
       await service.syncServer(mockServer.id);
 
-      // Delete should only be called for normal syncLibrary operations, not for orphan cleanup
-      expect(countAggregateRefreshCalls()).toBe(0);
+      expect(db.delete).not.toHaveBeenCalledWith(libraryItems);
     });
 
-    it('should clean up orphaned library items and snapshots', async () => {
+    it('removes the items of a deleted library without recomputing the history of every library', async () => {
       const mockServer = createMockServer();
       const libraries = [createMockLibrary({ id: 'lib-2', name: 'New Movies' })];
 
@@ -2890,16 +2939,16 @@ describe('LibrarySyncService', () => {
         libraries,
         items: [createMockLibraryItem()],
         itemLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
-        snapshotLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
       });
 
       const service = new LibrarySyncService();
       await service.syncServer(mockServer.id);
 
-      const deleteCalls = vi.mocked(db.delete).mock.calls;
-      expect(deleteCalls.length).toBeGreaterThanOrEqual(2);
-
-      expect(countAggregateRefreshCalls()).toBe(2);
+      expect(db.delete).toHaveBeenCalledWith(libraryItems);
+      const queries = vi
+        .mocked(db.execute)
+        .mock.calls.map(([query]) => renderSql(query as never).sql);
+      expect(queries.join()).not.toContain('refresh_continuous_aggregate');
     });
 
     it('surfaces orphan-cleanup removals as a synthetic result so removal-only syncs still invalidate caches', async () => {
@@ -2911,7 +2960,6 @@ describe('LibrarySyncService', () => {
         libraries,
         items: [createMockLibraryItem()],
         itemLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
-        snapshotLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
         orphanReturningRows: [{ id: 'orphan-item-1' }, { id: 'orphan-item-2' }],
       });
 
@@ -2934,76 +2982,15 @@ describe('LibrarySyncService', () => {
         items: [createMockLibraryItem()],
         // DB has lib-1, lib-2 (orphaned) and lib-3 (current)
         itemLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }, { libraryId: 'lib-3' }],
-        snapshotLibraryIds: [
-          { libraryId: 'lib-1' },
-          { libraryId: 'lib-2' },
-          { libraryId: 'lib-3' },
-        ],
       });
 
       const service = new LibrarySyncService();
       await service.syncServer(mockServer.id);
 
-      // Should delete for both orphaned libraries (2 deletes each: items + snapshots)
-      const deleteCalls = vi.mocked(db.delete).mock.calls;
-      expect(deleteCalls.length).toBeGreaterThanOrEqual(4);
-
-      // Aggregate refresh should be called
-      expect(countAggregateRefreshCalls()).toBe(2);
-    });
-
-    it('should skip aggregate refresh when only items are orphaned (no snapshots)', async () => {
-      const mockServer = createMockServer();
-      const libraries = [createMockLibrary({ id: 'lib-2', name: 'Current' })];
-
-      setupSyncWithOrphans({
-        server: mockServer,
-        libraries,
-        items: [createMockLibraryItem()],
-        // Orphaned lib-1 only in items, not in snapshots
-        itemLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
-        snapshotLibraryIds: [{ libraryId: 'lib-2' }],
-      });
-
-      const service = new LibrarySyncService();
-      await service.syncServer(mockServer.id);
-
-      // Delete should be called for orphan cleanup
-      expect(db.delete).toHaveBeenCalled();
-
-      // No orphaned snapshots = no aggregate refresh
-      expect(countAggregateRefreshCalls()).toBe(0);
-    });
-
-    it('should not fail sync when aggregate refresh throws', async () => {
-      const mockServer = createMockServer();
-      const libraries = [createMockLibrary({ id: 'lib-2', name: 'Current' })];
-
-      setupSyncWithOrphans({
-        server: mockServer,
-        libraries,
-        items: [createMockLibraryItem()],
-        itemLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
-        snapshotLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
-      });
-
-      // Make aggregate refresh fail
-      vi.mocked(db.execute).mockRejectedValue(new Error('TimescaleDB not available'));
-      // eslint-disable-next-line @typescript-eslint/no-empty-function
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      const service = new LibrarySyncService();
-
-      // Sync should complete without throwing
-      await expect(service.syncServer(mockServer.id)).resolves.not.toThrow();
-
-      // Warning should be logged
-      expect(warnSpy).toHaveBeenCalledWith(
-        expect.stringContaining('Failed to refresh aggregates'),
-        expect.any(Error)
-      );
-
-      warnSpy.mockRestore();
+      const deletedItems = vi
+        .mocked(db.delete)
+        .mock.calls.filter(([table]) => table === libraryItems);
+      expect(deletedItems).toHaveLength(2);
     });
 
     it('should not delete all data when server returns 0 libraries', async () => {
@@ -3015,7 +3002,6 @@ describe('LibrarySyncService', () => {
         items: [],
         // DB has existing data that should NOT be deleted
         itemLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
-        snapshotLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }],
       });
 
       const service = new LibrarySyncService();
@@ -3036,11 +3022,6 @@ describe('LibrarySyncService', () => {
         items: [createMockLibraryItem()],
         // Two orphaned libraries
         itemLibraryIds: [{ libraryId: 'lib-1' }, { libraryId: 'lib-2' }, { libraryId: 'lib-3' }],
-        snapshotLibraryIds: [
-          { libraryId: 'lib-1' },
-          { libraryId: 'lib-2' },
-          { libraryId: 'lib-3' },
-        ],
       });
 
       // Make delete throw on the first call (simulating compressed chunk error)
