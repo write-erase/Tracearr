@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Fails when a backup from the all-in-one image would not restore in the published compose setup,
- * or when the Helm chart runs another database image than that setup.
+ * Fails when a backup from the all-in-one image would not restore in the published compose setup.
+ * The fork ships no Helm chart, so upstream's check of its database image is left out.
  * Needs Docker and a built @tracearr/shared.
  * Usage: node scripts/check-restore-versions.ts [database image to check instead]
  */
@@ -14,7 +14,6 @@ import { pickRestoreVersion } from '../packages/shared/dist/restoreVersions.js';
 
 const DOCKERFILE = 'docker/Dockerfile.supervised';
 const COMPOSE = 'docker/examples/docker-compose.pg18.yml';
-const CHART = 'docker/helm/tracearr/values.yaml';
 const REPOSITORY = 'https://packagecloud.io/timescale/timescaledb/debian';
 const PACKAGE = 'timescaledb-2-postgresql-15';
 
@@ -67,10 +66,6 @@ function fail(message: string): never {
 const packageVersion = find(DOCKERFILE, /^ARG TIMESCALEDB_VERSION=(\S+)$/m);
 const version = packageVersion.replace(/~.*/, '');
 const composeImage = find(COMPOSE, /^\s+image: (timescale\/\S+)$/m);
-const chartImage = `timescale/timescaledb-ha:${find(CHART, /^\s+repository: timescale\/timescaledb-ha\n\s+tag: ([^\s@]+)/m)}`;
-if (chartImage !== composeImage) {
-  fail(`${CHART} has the database image ${chartImage}, and ${COMPOSE} has ${composeImage}`);
-}
 const image = process.argv[2] ?? composeImage;
 console.log(`all-in-one: TimescaleDB ${version}`);
 console.log(`compose:    ${image}`);
