@@ -58,22 +58,37 @@ import {
 } from '../utils/resolutionBuckets.js';
 import { flooredLibraryDay } from '../utils/libraryDates.js';
 import {
-  LIBRARY_SNAPSHOT_WINDOW_DAYS,
-  dropChunksInWindows,
+  dropExpiredLibrarySnapshots,
   hasPreFloorLibraryHistory,
   scheduleLibrarySnapshotRetention,
   trimPreFloorLibraryHistory,
 } from '../db/librarySnapshotChunks.js';
+import { restoreExpiredSnapshots, writeBackStoredDays } from '../db/librarySnapshots.js';
 import { getCacheService, getPubSubService } from '../services/cache.js';
+import { resumeStoppedJobs } from '../services/databaseDump.js';
 import { getSetting, getSettings, setSetting } from '../services/settings.js';
 import { recomputeAllIdentityDates } from '../services/userService.js';
 import {
   LIBRARY_SNAPSHOT_RETENTION_DAYS,
+  LibraryHistoryBusyError,
+  acceptPlayHistoryGaps,
+  dropLibrarySnapshotChunks,
+  getBackfillMarker,
+  hasUnsavedLibraryHistory,
+  holdLibrarySnapshotRetentionOff,
+  isStartupRebuildingLibraryStats,
+  isLibrarySnapshotRetentionPaused,
+  libraryStatsRebuildPending,
+  playHistoryGaps,
+  refreshLibraryAggregates,
+  refreshLibraryHistory,
   rebuildTimescaleViews,
   safeFullRefreshAllAggregates,
   safeFullRefreshAggregate,
   getTimescaleStatus,
   aggregatesReadingSessionColumns,
+  withExpiredSnapshotsLock,
+  withoutHoldingUpReaders,
   withSessionsCompressionPaused,
   invalidateTimescaleStatusCache,
   getCompressedSessionChunkRanges,
@@ -178,9 +193,17 @@ const QUEUE_NAME = 'maintenance';
 let connectionOptions: ConnectionOptions | null = null;
 let maintenanceQueue: Queue<MaintenanceJobData> | null = null;
 let maintenanceWorker: Worker<MaintenanceJobData> | null = null;
+let cleanupCheck: NodeJS.Timeout | null = null;
+const CLEANUP_CHECK_MS = 60 * 60 * 1000;
+let playHistoryCheck: NodeJS.Timeout | null = null;
+/** Once the server is up and past the rush of its start */
+const PLAY_HISTORY_CHECK_MS = 60 * 1000;
 
 // Track active job state
 let activeJobProgress: MaintenanceJobProgress | null = null;
+
+// Snapshot backfills under way: two while the first run of a stalled job winds down beside its retry
+let backfillsKeepingHistory = 0;
 
 // Throttled lock checks must run more often than the lock can expire.
 const LOCK_EXTENSION_INTERVAL = DEFAULT_LOCK_DURATION_MS / 2;
@@ -204,6 +227,7 @@ export function initMaintenanceQueue(redisUrl: string): void {
     prefix: bullPrefix,
     defaultJobOptions: {
       attempts: 3, // Allow retries for stalled job recovery after server restart
+      backoff: { type: 'exponential', delay: 10_000 }, // A database restart outlasts instant retries
       removeOnComplete: {
         count: 50, // Keep last 50 completed jobs
         age: 7 * 24 * 60 * 60, // 7 days
@@ -348,7 +372,12 @@ export function startMaintenanceWorker(): void {
       // Backstop renewal - some batch loops below don't call extendHeavyOpsLock on every iteration.
       const stopHeartbeat = startHeavyOpsLockHeartbeat(job.id!, runToken);
       try {
-        const result = await processMaintenanceJob(job);
+        const result = await processMaintenanceJob(job).catch((error: unknown) => {
+          // Retrying would keep the one maintenance slot from other jobs; what is left to store is
+          // stored by enqueueLibraryHistoryTrimIfNeeded later
+          if (!(error instanceof LibraryHistoryBusyError)) throw error;
+          return completeWithNothingToDo(job.data.type, error.message);
+        });
         const duration = Math.round((Date.now() - startTime) / 1000);
         console.log(`[Maintenance] Job ${job.id} completed in ${duration}s:`, result);
         return result;
@@ -388,6 +417,13 @@ export function startMaintenanceWorker(): void {
     if (!job) return;
     activeJobProgress = null;
 
+    // Finished only once it has no retry of its own left
+    if (job.data.type === 'normalize_library_snapshots' && job.finishedOn) {
+      giveUpNormalizing('The snapshot history').catch((err: unknown) =>
+        console.error('[Maintenance] Could not count the failed normalization:', err)
+      );
+    }
+
     const pubSubService = getPubSubService();
     if (pubSubService) {
       void pubSubService.publish(WS_EVENTS.MAINTENANCE_PROGRESS, {
@@ -414,6 +450,37 @@ export function startMaintenanceWorker(): void {
   maintenanceWorker.on('error', (error) => {
     if (!isMaintenance()) console.error('[Maintenance] Worker error:', error);
   });
+
+  // Whoever switched the cleanup of library snapshots off can fail to switch it on again, and
+  // without a reachable server no library sync comes to ask
+  cleanupCheck = setInterval(() => {
+    if (isMaintenance()) return;
+    enqueueLibraryHistoryTrimIfNeeded().catch((err: unknown) =>
+      console.warn('[Maintenance] Library snapshot cleanup check failed:', err)
+    );
+    // A backup command that was killed cannot turn them on again
+    resumeStoppedJobs().catch((err: unknown) =>
+      console.warn('[Maintenance] Check for jobs that a backup left off failed:', err)
+    );
+  }, CLEANUP_CHECK_MS);
+  cleanupCheck.unref();
+
+  // Until it has had its answer once: what goes missing later is found after the next start
+  const schedulePlayHistoryCheck = (delayMs: number): void => {
+    playHistoryCheck = setTimeout(() => {
+      const check = isMaintenance() ? Promise.resolve('later') : enqueuePlayHistoryRefillIfNeeded();
+      void check
+        .catch((err: unknown) => {
+          console.warn('[Maintenance] Check for days missing from the statistics failed:', err);
+          return 'later';
+        })
+        .then((outcome) => {
+          if (outcome === 'later' && maintenanceWorker) schedulePlayHistoryCheck(CLEANUP_CHECK_MS);
+        });
+    }, delayMs);
+    playHistoryCheck.unref();
+  };
+  schedulePlayHistoryCheck(PLAY_HISTORY_CHECK_MS);
 
   console.log('Maintenance worker started');
 }
@@ -612,6 +679,14 @@ export async function processRebuildTimescaleViewsJob(
     const durationMs = Date.now() - startTime;
 
     if (result.success) {
+      if (await libraryStatsRebuildPending()) {
+        libraryHistoryRetryAt = Date.now() + LIBRARY_HISTORY_RETRY_MS;
+      } else {
+        await resumeLibrarySnapshotCleanup(job).catch((err: unknown) =>
+          console.warn('[Maintenance] Old library snapshots stay until the next library sync:', err)
+        );
+      }
+
       // Flush cached stats that depend on the rebuilt aggregates
       const cacheService = getCacheService();
       if (cacheService) {
@@ -651,7 +726,7 @@ export async function processRebuildTimescaleViewsJob(
     activeJobProgress = null;
     throw new Error(result.message);
   } catch (error) {
-    if (activeJobProgress) {
+    if (activeJobProgress && !(error instanceof LibraryHistoryBusyError)) {
       activeJobProgress.status = 'error';
       activeJobProgress.message = error instanceof Error ? error.message : 'Unknown error';
       await publishProgress();
@@ -1329,8 +1404,7 @@ async function processBackfillUserDatesJob(
     await publishProgress();
 
     // Extend locks after first bulk update - these can take time on large databases
-    await extendJobLock(job);
-    await extendHeavyOpsLock(job.id!);
+    await extendLocks(job);
 
     // Step 2: Update lastActivityAt to most recent session for all users with sessions
     // We update even if not NULL to ensure it's the most recent activity
@@ -1354,8 +1428,7 @@ async function processBackfillUserDatesJob(
     }
 
     // Extend locks after second bulk update
-    await extendJobLock(job);
-    await extendHeavyOpsLock(job.id!);
+    await extendLocks(job);
 
     const totalUpdated = joinedAtUpdated + lastActivityUpdated;
     const durationMs = Date.now() - startTime;
@@ -1442,7 +1515,8 @@ export async function libraryBackfillSpans(): Promise<LibraryBackfillSpan[]> {
  * concurrency: 1 setting.
  */
 export async function processBackfillLibrarySnapshotsJob(
-  job: Job<MaintenanceJobData>
+  job: Job<MaintenanceJobData>,
+  onLibraryFailed?: (library: string) => void
 ): Promise<MaintenanceJobResult> {
   const startTime = job.data.backfillResume?.startedAt ?? Date.now();
   const pubSubService = getPubSubService();
@@ -1452,6 +1526,18 @@ export async function processBackfillLibrarySnapshotsJob(
   // spanning many chunks can hit max_locks_per_transaction limits
   const BATCH_SIZE_DAYS = 90;
   const HIGH_QUALITY_RANK = RESOLUTION_TIERS['1080p'];
+
+  // Refreshing the days this fills needs the raw rows of every library, which the retention policy
+  // must not drop meanwhile
+  const keepsHistory = (await getTimescaleStatus()).extensionInstalled;
+  // The normalization works out the days of libraries the server still has anew
+  const regenerates = job.data.type === 'normalize_library_snapshots';
+  if (keepsHistory && (await isStartupRebuildingLibraryStats())) {
+    return completeWithNothingToDo('backfill_library_snapshots', LIBRARY_STATS_BUSY);
+  }
+  if (keepsHistory) backfillsKeepingHistory++;
+  let everyDaySaved = false;
+  let cleanup: { release: () => Promise<void> } | undefined;
 
   // Initialize progress
   activeJobProgress = {
@@ -1475,24 +1561,41 @@ export async function processBackfillLibrarySnapshotsJob(
   try {
     await publishProgress();
 
+    const restoreFrom = async (day: string) => {
+      if (!keepsHistory || regenerates) return;
+      await restoreExpiredSnapshots(new Date(day), () => extendLocks(job));
+    };
+    if (keepsHistory) cleanup = await holdLibrarySnapshotRetentionOff();
+
     const resume = job.data.backfillResume;
     if (resume) {
-      return await refreshBackfilledSnapshots(job, resume, resume, startTime, publishProgress);
+      await restoreFrom(resume.refreshFrom);
+      const { result, saved } = await refreshBackfilledSnapshots(
+        job,
+        resume,
+        resume,
+        startTime,
+        publishProgress
+      );
+      everyDaySaved = saved;
+      return result;
     }
 
     // Extend locks before initial scan - can be slow on large libraries
-    await extendJobLock(job);
-    await extendHeavyOpsLock(job.id!);
+    await extendLocks(job);
 
     const libraries = await libraryBackfillSpans();
 
     if (libraries.length === 0) {
-      activeJobProgress.status = 'complete';
-      activeJobProgress.message = 'No libraries with valid items found to backfill';
-      activeJobProgress.completedAt = new Date().toISOString();
-      await publishProgress();
-      activeJobProgress = null;
+      if (activeJobProgress) {
+        activeJobProgress.status = 'complete';
+        activeJobProgress.message = 'No libraries with valid items found to backfill';
+        activeJobProgress.completedAt = new Date().toISOString();
+        await publishProgress();
+        activeJobProgress = null;
+      }
 
+      everyDaySaved = true;
       return {
         success: true,
         type: 'backfill_library_snapshots',
@@ -1505,19 +1608,27 @@ export async function processBackfillLibrarySnapshotsJob(
       };
     }
 
-    activeJobProgress.totalRecords = libraries.length;
-    activeJobProgress.message = `Processing ${libraries.length} libraries...`;
-    await publishProgress();
+    // Null check: activeJobProgress can be null if job stalled and retry completed
+    if (activeJobProgress) {
+      activeJobProgress.totalRecords = libraries.length;
+      activeJobProgress.message = `Processing ${libraries.length} libraries...`;
+      await publishProgress();
+    }
 
     // Extend locks before starting the long processing loop
-    await extendJobLock(job);
-    await extendHeavyOpsLock(job.id!);
+    await extendLocks(job);
+
+    const [earliest] = libraries.map((lib) => lib.start_date).sort();
+    if (earliest) await restoreFrom(earliest);
 
     let totalProcessed = 0;
     let totalSnapshotsCreated = 0;
     let totalErrors = 0;
 
     for (const lib of libraries) {
+      const heldByServer = libraries
+        .filter((other) => other.server_id === lib.server_id)
+        .map((other) => other.library_id);
       try {
         // Calculate date range for this library
         const libStartDate = new Date(lib.start_date);
@@ -1527,8 +1638,7 @@ export async function processBackfillLibrarySnapshotsJob(
         let librarySnapshotsCreated = 0;
 
         // Extend locks before the pre-computation phase
-        await extendJobLock(job);
-        await extendHeavyOpsLock(job.id!);
+        await extendLocks(job);
 
         // Wrap all temp table operations in a single transaction to ensure
         // the temp table is visible across all queries on the same connection
@@ -1665,8 +1775,7 @@ export async function processBackfillLibrarySnapshotsJob(
           `);
 
           // Extend locks after pre-computation
-          await extendJobLock(job);
-          await extendHeavyOpsLock(job.id!);
+          await extendLocks(job);
 
           // Batch INSERT from pre-computed temp table
           // Each batch is now a simple SELECT from the temp table
@@ -1682,11 +1791,31 @@ export async function processBackfillLibrarySnapshotsJob(
             const batchEndStr = batchEnd.toISOString().split('T')[0];
 
             // Extend locks before each batch INSERT
-            await extendJobLock(job);
-            await extendHeavyOpsLock(job.id!);
+            await extendLocks(job);
 
-            // Simple INSERT from pre-computed data
+            // Only days nobody saw: a day this library already has, or one the server has
+            // for a library deleted since, which may be this one under its old id. Timestamp
+            // bounds, as dates would have every chunk of every year planned for each batch
             const result = await tx.execute(sql`
+              WITH seen_days AS (
+                SELECT DISTINCT (snapshot_time AT TIME ZONE 'UTC')::date AS day
+                FROM library_snapshots
+                WHERE server_id = ${lib.server_id}::uuid
+                  AND snapshot_time >= ${`${batchStartStr}T00:00:00Z`}::timestamptz
+                  AND snapshot_time < ${`${batchEndStr}T00:00:00Z`}::timestamptz + INTERVAL '1 day'
+                  AND (library_id = ${lib.library_id} OR library_id NOT IN ${heldByServer})
+                ${
+                  keepsHistory && regenerates
+                    ? sql`UNION (SELECT (day AT TIME ZONE 'UTC')::date FROM library_stats_daily
+                        WHERE server_id = ${lib.server_id}::uuid
+                          AND day >= ${`${batchStartStr}T00:00:00Z`}::timestamptz
+                          AND day < ${`${batchEndStr}T00:00:00Z`}::timestamptz + INTERVAL '1 day'
+                          AND library_id NOT IN ${heldByServer}
+                        EXCEPT SELECT (day AT TIME ZONE 'UTC')::date FROM library_stats_daily
+                        WHERE server_id = ${lib.server_id}::uuid AND library_id = ${lib.library_id})`
+                    : sql``
+                }
+              )
               INSERT INTO library_snapshots (
                 server_id, library_id, snapshot_time,
                 item_count, total_size,
@@ -1698,7 +1827,7 @@ export async function processBackfillLibrarySnapshotsJob(
               SELECT
                 ${lib.server_id}::uuid,
                 ${lib.library_id},
-                (bc.day + INTERVAL '23 hours 59 minutes 59 seconds')::timestamptz,
+                (bc.day + INTERVAL '23 hours 59 minutes 59 seconds') AT TIME ZONE 'UTC',
                 bc.item_count,
                 bc.total_size,
                 bc.movie_count,
@@ -1715,6 +1844,7 @@ export async function processBackfillLibrarySnapshotsJob(
               FROM backfill_cumulative bc
               WHERE bc.day >= ${batchStartStr}::date
                 AND bc.day <= ${batchEndStr}::date
+                AND bc.day NOT IN (SELECT day FROM seen_days)
               -- Idempotent and safe under concurrent runs: the unique index on
               -- (server_id, library_id, snapshot_time) makes this atomic at the
               -- database level, unlike the old WHERE NOT EXISTS check/insert
@@ -1725,8 +1855,7 @@ export async function processBackfillLibrarySnapshotsJob(
             librarySnapshotsCreated += Number(result.rowCount ?? 0);
 
             // Extend locks after each batch
-            await extendJobLock(job);
-            await extendHeavyOpsLock(job.id!);
+            await extendLocks(job);
 
             // Move to next batch
             batchStart = new Date(batchEnd);
@@ -1749,14 +1878,14 @@ export async function processBackfillLibrarySnapshotsJob(
         await publishProgress();
 
         // Extend locks after each library as well
-        await extendJobLock(job);
-        await extendHeavyOpsLock(job.id!);
+        await extendLocks(job);
       } catch (error) {
         console.error(
           `[Maintenance] Error processing library ${lib.server_id}/${lib.library_id}:`,
           error
         );
         totalErrors++;
+        onLibraryFailed?.(`${lib.server_id}/${lib.library_id}`);
         // Null check: activeJobProgress can be null if job stalled and retry completed
         if (activeJobProgress) {
           activeJobProgress.errorRecords = totalErrors;
@@ -1810,7 +1939,7 @@ export async function processBackfillLibrarySnapshotsJob(
     `);
     const earliestDate = (earliestResult.rows[0] as { earliest: string | null })?.earliest;
 
-    return await refreshBackfilledSnapshots(
+    const { result, saved } = await refreshBackfilledSnapshots(
       job,
       {
         processed: totalProcessed,
@@ -1822,12 +1951,14 @@ export async function processBackfillLibrarySnapshotsJob(
       startTime,
       publishProgress
     );
+    everyDaySaved = saved;
+    return result;
   } catch (error) {
     if (error instanceof DelayedError) throw error;
     const errorMessage = error instanceof Error ? error.message : String(error);
     const isCorruptedChunk = errorMessage.includes('pg_attribute catalog is missing');
 
-    if (activeJobProgress) {
+    if (activeJobProgress && !(error instanceof LibraryHistoryBusyError)) {
       activeJobProgress.status = 'error';
       activeJobProgress.message = isCorruptedChunk
         ? 'Database has corrupted compressed chunks. Go to Settings > Jobs and run "Repair Corrupted Chunks" first, then retry this job.'
@@ -1836,6 +1967,18 @@ export async function processBackfillLibrarySnapshotsJob(
       activeJobProgress = null;
     }
     throw error;
+  } finally {
+    await cleanup?.release();
+    // A run that failed or stepped aside comes back for its raw snapshots, and one that lost its
+    // job lock already has a replacement working from them. enqueueLibraryHistoryTrimIfNeeded
+    // resumes the policy where no run gets to.
+    if (keepsHistory && --backfillsKeepingHistory === 0 && everyDaySaved) {
+      const holdsLock = await extendJobLock(job).then(
+        () => true,
+        () => false
+      );
+      if (holdsLock) await scheduleLibrarySnapshotRetention(true);
+    }
   }
 }
 
@@ -1843,6 +1986,7 @@ export async function processBackfillLibrarySnapshotsJob(
  * Refreshes library_stats_daily over the backfilled span. Between refresh batches the lock goes
  * to an import that is waiting for it: the job saves where it stopped, steps back for longer than
  * the import takes to try again, and resumes from there. Every run refreshes at least one batch.
+ * `saved` is false when a batch failed and raw snapshots are still all there is of some days.
  */
 async function refreshBackfilledSnapshots(
   job: Job<MaintenanceJobData>,
@@ -1850,7 +1994,8 @@ async function refreshBackfilledSnapshots(
   span: { earliest: string; refreshFrom: string } | null,
   startTime: number,
   publishProgress: () => Promise<void>
-): Promise<MaintenanceJobResult> {
+): Promise<{ result: MaintenanceJobResult; saved: boolean }> {
+  let saved = true;
   const { processed, created, cleanedUp, errors } = counts;
   if (activeJobProgress) {
     activeJobProgress.message = 'Refreshing library_stats_daily continuous aggregate...';
@@ -1862,35 +2007,42 @@ async function refreshBackfilledSnapshots(
     // years back makes a single-call refresh materialize the entire range
     // in one transaction, which can OOM postgres on memory-limited
     // containers - and the crash loop re-triggers this very job through
-    // the gap check. Per-batch failures (including the materialization-
-    // range-overlaps race against the policy refresh) are logged, not
-    // fatal; the policy catches whatever a failed batch leaves behind.
+    // the gap check. A failed batch (such as one that overlaps the policy
+    // refresh) ends it and is logged, not fatal: a later check stores the rest.
     let refreshLockExtension = Date.now();
+    let jobLockHeld: Promise<void> = Promise.resolve();
     let refreshedTo = span.refreshFrom;
     let importWaiting = false;
-    const refreshFailures = await safeFullRefreshAggregate(
-      'library_stats_daily',
-      new Date(span.refreshFrom),
-      new Date(),
-      {
-        onProgress: (progress) => {
-          refreshedTo = progress.currentBatchEnd;
-          if (Date.now() - refreshLockExtension > LOCK_EXTENSION_INTERVAL) {
-            refreshLockExtension = Date.now();
-            void extendJobLock(job).catch(() => undefined);
-            void extendHeavyOpsLock(job.id!);
-          }
-        },
+    const regenerates = job.data.type === 'normalize_library_snapshots';
+    const refreshFailures = await refreshLibraryAggregates(new Date(span.refreshFrom), new Date(), {
+      // Nothing reads content_quality_daily, so only the normalization brings it along
+      views: regenerates ? undefined : ['library_stats_daily'],
+      regenerated: regenerates,
+      onProgress: (progress) => {
+        refreshedTo = progress.currentBatchEnd;
+        if (Date.now() - refreshLockExtension > LOCK_EXTENSION_INTERVAL) {
+          refreshLockExtension = Date.now();
+          jobLockHeld = extendJobLock(job);
+          jobLockHeld.catch(() => undefined);
+          void extendHeavyOpsLock(job.id!);
+        }
+      },
+      pauseWhen: async () => {
+        // A run that took over may finish first, and the raw snapshots go once it has
+        await jobLockHeld;
         // Only the backfill job yields: the snapshot normalization runs this refresh as its tail
-        pauseWhen:
-          job.data.type === 'backfill_library_snapshots'
-            ? async () => (importWaiting = await isImportWaiting())
-            : undefined,
-      }
-    );
+        if (job.data.type !== 'backfill_library_snapshots') return false;
+        return (importWaiting = await isImportWaiting());
+      },
+    });
     if (refreshFailures.length > 0) {
+      if (regenerates) {
+        throw new Error('The regenerated library history could not be refreshed');
+      }
+      // A batch also fails when the refresh policy or another fill has its days at that moment
+      saved = !(await hasUnsavedLibraryHistory());
       console.warn(
-        `[Maintenance] ${refreshFailures.length} aggregate refresh batch(es) failed; the refresh policy will fill the gaps`
+        `[Maintenance] ${refreshFailures.length} aggregate refresh batch(es) failed; ${saved ? 'every expired day is stored' : 'raw snapshots are kept until a later refresh'}`
       );
     }
 
@@ -1935,24 +2087,61 @@ async function refreshBackfilledSnapshots(
   activeJobProgress = null;
 
   return {
-    success: true,
-    type: 'backfill_library_snapshots',
-    processed,
-    updated: created,
-    skipped: cleanedUp,
-    errors,
-    durationMs,
-    message: summary,
+    result: {
+      success: true,
+      type: 'backfill_library_snapshots',
+      processed,
+      updated: created,
+      skipped: cleanedUp,
+      errors,
+      durationMs,
+      message: summary,
+    },
+    saved,
   };
 }
 
+const LIBRARY_STATS_BUSY =
+  'Library history is still being refreshed; old snapshots are kept until that is done';
+const LIBRARY_HISTORY_RETRY_MS = 24 * 60 * 60 * 1000;
+// After a rebuilt view differed from the one in use: trying again reads the whole history
+let libraryHistoryRetryAt = 0;
+
+async function extendLocks(job: Job<MaintenanceJobData>): Promise<void> {
+  await extendJobLock(job);
+  if (job.id) await extendHeavyOpsLock(job.id);
+}
+
 /**
- * Cleanup old TimescaleDB chunks in batches
- *
- * Drops old chunks from library_snapshots hypertable that are beyond the retention period.
- * Uses batched approach to avoid exhausting PostgreSQL's lock table.
- *
+ * Puts everything that only raw snapshots hold into library_stats_daily, finishing a rebuild of it
+ * that stopped halfway. False when that cannot be done now, and then no raw snapshot may be
+ * dropped.
  */
+async function saveLibraryHistory(job: Job<MaintenanceJobData>): Promise<boolean> {
+  if (!(await getTimescaleStatus()).extensionInstalled) return true;
+  if (backfillsKeepingHistory > 0) return false;
+  if (!(await hasUnsavedLibraryHistory())) return true;
+  if (await isStartupRebuildingLibraryStats()) return false;
+
+  const { failed, complete } = await refreshLibraryHistory({
+    unstored: true,
+    onStretch: () => extendLocks(job),
+  });
+  if (failed.length > 0) {
+    throw new Error(`${failed.length} batch(es) of library history could not be refreshed`);
+  }
+  if (!complete) libraryHistoryRetryAt = Date.now() + LIBRARY_HISTORY_RETRY_MS;
+  return complete;
+}
+
+/** Switches the cleanup of expired raw snapshots back on, unless something still needs them. */
+async function resumeLibrarySnapshotCleanup(job: Job<MaintenanceJobData>): Promise<boolean> {
+  if (!(await saveLibraryHistory(job))) return false;
+  await dropExpiredLibrarySnapshots(() => extendLocks(job));
+  await scheduleLibrarySnapshotRetention(true);
+  return true;
+}
+
 /**
  * Drop sessions chunks that hold zero rows and are strictly older than the
  * compression window. Empty chunks still get seq-scanned by chain-grouping
@@ -2013,8 +2202,7 @@ export async function dropEmptySessionsChunks(
       errors++;
     }
 
-    await extendJobLock(job);
-    await extendHeavyOpsLock(job.id!);
+    await extendLocks(job);
   }
 
   if (dropped > 0) invalidateTimescaleStatusCache();
@@ -2022,6 +2210,12 @@ export async function dropEmptySessionsChunks(
   return { dropped, errors };
 }
 
+/**
+ * Cleanup old TimescaleDB chunks in batches
+ *
+ * Drops old chunks from library_snapshots hypertable that are beyond the retention period.
+ * Uses batched approach to avoid exhausting PostgreSQL's lock table.
+ */
 async function processCleanupOldChunksJob(
   job: Job<MaintenanceJobData>
 ): Promise<MaintenanceJobResult> {
@@ -2096,10 +2290,6 @@ async function processCleanupOldChunksJob(
     activeJobProgress.message = `Found ${totalChunks} chunks to clean up...`;
     await publishProgress();
 
-    // Calculate the cutoff date (retention period from now)
-    const cutoffDate = new Date();
-    cutoffDate.setDate(cutoffDate.getDate() - LIBRARY_SNAPSHOT_RETENTION_DAYS);
-
     // Get the oldest chunk date
     const oldestResult = await db.execute(sql`
       SELECT MIN(range_start)::date as oldest
@@ -2108,81 +2298,52 @@ async function processCleanupOldChunksJob(
     `);
     const oldestDate = new Date((oldestResult.rows[0] as { oldest: string })?.oldest ?? new Date());
 
-    // IMPORTANT: Refresh the aggregate BEFORE dropping chunks to ensure any
-    // un-aggregated data is materialized. Prevents data loss if backfill's
-    // refresh failed or data was inserted outside normal flow.
+    // Days that only raw snapshots have must be in the aggregate before the chunks go
     activeJobProgress.message = 'Refreshing aggregate before cleanup...';
     await publishProgress();
-
-    try {
-      await db.execute(sql`
-        CALL refresh_continuous_aggregate(
-          'library_stats_daily',
-          ${oldestDate.toISOString()}::date,
-          ${cutoffDate.toISOString()}::date
-        )
-      `);
-      console.log(
-        `[Maintenance] Refreshed aggregate for ${oldestDate.toISOString().split('T')[0]} to ${cutoffDate.toISOString().split('T')[0]} before cleanup`
-      );
-    } catch (refreshError) {
-      // Log but continue - the aggregate may already be up-to-date
-      console.warn('[Maintenance] Failed to refresh aggregate before cleanup:', refreshError);
+    if (!(await saveLibraryHistory(job))) {
+      return await completeWithNothingToDo('cleanup_old_chunks', LIBRARY_STATS_BUSY);
     }
 
     activeJobProgress.message = `Dropping ${totalChunks} old chunks...`;
     await publishProgress();
 
     let batchStart = oldestDate;
-    let errorsSeen = 0;
-    const { dropped: totalDropped, errors: totalErrors } = await dropChunksInWindows(
-      'library_snapshots',
-      LIBRARY_SNAPSHOT_WINDOW_DAYS,
-      oldestDate,
-      cutoffDate,
-      async (droppedSoFar, batchEnd, errorsSoFar) => {
-        if (errorsSoFar > errorsSeen) {
-          errorsSeen = errorsSoFar;
-          if (activeJobProgress) activeJobProgress.errorRecords = errorsSoFar;
-        } else {
-          if (activeJobProgress) {
-            activeJobProgress.processedRecords = droppedSoFar;
-            activeJobProgress.updatedRecords = droppedSoFar;
-            activeJobProgress.message = `Dropped ${droppedSoFar} of ~${totalChunks} chunks (processing ${batchStart.toISOString().split('T')[0]} to ${batchEnd.toISOString().split('T')[0]})...`;
-          }
-          await job.updateProgress(Math.min(100, Math.round((droppedSoFar / totalChunks) * 100)));
-          await publishProgress();
-        }
-        // Fails fast if the lock is lost
-        await extendJobLock(job);
-        if (job.id) await extendHeavyOpsLock(job.id);
-        batchStart = batchEnd;
+    const totalDropped = await dropExpiredLibrarySnapshots(async (droppedSoFar, batchEnd) => {
+      if (activeJobProgress) {
+        activeJobProgress.processedRecords = droppedSoFar;
+        activeJobProgress.updatedRecords = droppedSoFar;
+        activeJobProgress.message = `Dropped ${droppedSoFar} of ~${totalChunks} chunks (processing ${batchStart.toISOString().split('T')[0]} to ${batchEnd.toISOString().split('T')[0]})...`;
       }
-    );
-    activeJobProgress.errorRecords = totalErrors;
+      await job.updateProgress(Math.min(100, Math.round((droppedSoFar / totalChunks) * 100)));
+      await publishProgress();
+      // Fails fast if the lock is lost
+      await extendLocks(job);
+      batchStart = batchEnd;
+    });
 
     const durationMs = Date.now() - startTime;
     const combinedDropped = totalDropped + emptySessions.dropped;
-    const combinedErrors = totalErrors + emptySessions.errors;
-    activeJobProgress.status = combinedErrors > 0 && combinedDropped === 0 ? 'error' : 'complete';
-    activeJobProgress.message = `Completed! Dropped ${combinedDropped} chunks in ${Math.round(durationMs / 1000)}s${combinedErrors > 0 ? ` (${combinedErrors} errors)` : ''}`;
+    const { errors } = emptySessions;
+    activeJobProgress.status = errors > 0 && combinedDropped === 0 ? 'error' : 'complete';
+    activeJobProgress.message = `Completed! Dropped ${combinedDropped} chunks in ${Math.round(durationMs / 1000)}s${errors > 0 ? ` (${errors} errors)` : ''}`;
     activeJobProgress.completedAt = new Date().toISOString();
     await publishProgress();
 
     activeJobProgress = null;
 
     return {
-      success: combinedErrors === 0 || combinedDropped > 0,
+      success: errors === 0 || combinedDropped > 0,
       type: 'cleanup_old_chunks',
       processed: totalChunks + emptySessions.dropped,
       updated: combinedDropped,
       skipped: 0,
-      errors: combinedErrors,
+      errors,
       durationMs,
-      message: `Dropped ${combinedDropped} old chunks${combinedErrors > 0 ? ` with ${combinedErrors} errors` : ''}`,
+      message: `Dropped ${combinedDropped} old chunks${errors > 0 ? ` with ${errors} errors` : ''}`,
     };
   } catch (error) {
-    if (activeJobProgress) {
+    if (activeJobProgress && !(error instanceof LibraryHistoryBusyError)) {
       activeJobProgress.status = 'error';
       activeJobProgress.message = error instanceof Error ? error.message : 'Unknown error';
       await publishProgress();
@@ -2195,11 +2356,10 @@ async function processCleanupOldChunksJob(
 /**
  * Safely rebuild all aggregates using batched processing.
  *
- * This is the safe alternative to fullRefresh: true for full history rebuilds.
  * Features:
  * - Processes one aggregate at a time
  * - Each aggregate is processed in 30-day batches
- * - 2-second delay between batches prevents lock exhaustion
+ * - A rest of up to 2 seconds between batches prevents lock exhaustion
  * - Progress tracking via WebSocket
  */
 async function processFullAggregateRebuildJob(
@@ -2232,7 +2392,8 @@ async function processFullAggregateRebuildJob(
 
     await safeFullRefreshAllAggregates({
       batchDays: 30,
-      delayBetweenBatches: 2000, // 2 second delay to prevent lock exhaustion
+      sessionsOnly:
+        job.data.options?.trigger === 'auto' || (await isStartupRebuildingLibraryStats()),
       onProgress: (progress: AggregateRefreshProgress) => {
         if (activeJobProgress) {
           activeJobProgress.totalRecords = progress.totalAggregates;
@@ -2244,6 +2405,15 @@ async function processFullAggregateRebuildJob(
         void job.updateProgress(progress.percentComplete);
       },
     });
+
+    const left = await acceptPlayHistoryGaps().catch(() => 0);
+    if (job.data.options?.trigger === 'auto') {
+      console.log(
+        left === 0
+          ? '[Maintenance] The statistics have all their days again'
+          : `[Maintenance] TimescaleDB still lists ${left} range(s) of the statistics as missing after a refresh without a failure; they are left as they are`
+      );
+    }
 
     const durationMs = Date.now() - startTime;
 
@@ -2281,7 +2451,7 @@ async function processFullAggregateRebuildJob(
       message: 'Successfully rebuilt all aggregates',
     };
   } catch (error) {
-    if (activeJobProgress) {
+    if (activeJobProgress && !(error instanceof LibraryHistoryBusyError)) {
       activeJobProgress.status = 'error';
       activeJobProgress.message = error instanceof Error ? error.message : 'Unknown error';
       await publishProgress();
@@ -2329,6 +2499,39 @@ export async function getAllActiveMaintenanceJobs(): Promise<
   );
 }
 
+const MAX_NORMALIZATION_TRIES = 3;
+const NORMALIZATION_RETRY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Tries on this database: those that came with a restored backup ran elsewhere or on other data.
+ * One in the future is from a clock that was wrong, and would hold up the next for as long.
+ */
+async function snapshotNormalizationTries(): Promise<string[]> {
+  const restoredAt = (await getSetting('lastRestore'))?.at ?? '';
+  const now = new Date().toISOString();
+  return (await getSetting('snapshotNormalizationTries')).filter(
+    (at) => at > restoredAt && at <= now
+  );
+}
+
+/** Counts a run that failed. The last one is stamped as done; false when there is another try. */
+async function giveUpNormalizing(history: string): Promise<boolean> {
+  const tries = [...(await snapshotNormalizationTries()), new Date().toISOString()];
+  await setSetting('snapshotNormalizationTries', tries);
+  if (tries.length < MAX_NORMALIZATION_TRIES) return false;
+  console.error(
+    `[Maintenance] ${history} could not be normalized on ${tries.length} days and keeps its old values`
+  );
+  await setSetting('snapshotsNormalizedAt', new Date().toISOString());
+  return true;
+}
+
+/** False for a day after a try that failed, as each one reads the whole library. */
+export async function snapshotNormalizationIsDue(): Promise<boolean> {
+  const last = (await snapshotNormalizationTries()).at(-1);
+  return !last || Date.now() - Date.parse(last) >= NORMALIZATION_RETRY_MS;
+}
+
 /**
  * One-time snapshot normalization: everything older than raw retention is
  * already version-aware reconstruction (the 2.0 aggregate rebuild), so
@@ -2336,7 +2539,8 @@ export async function getAllActiveMaintenanceJobs(): Promise<
  * curve in one semantics and lets the growth fit use full history. 1-day
  * chunks drop without decompression; the stamp-day chunk survives, so at
  * most one day keeps old rows. snapshotsNormalizedAt is set only on success
- * so a failed run retries on the next trigger; re-runs are no-ops.
+ * so a failed run retries on the next trigger, a day later at the earliest, and
+ * the third one is the last; re-runs are no-ops.
  */
 export async function processNormalizeLibrarySnapshotsJob(
   job: Job<MaintenanceJobData>
@@ -2363,8 +2567,9 @@ export async function processNormalizeLibrarySnapshotsJob(
 
   const timescale = await getTimescaleStatus();
   if (timescale.extensionInstalled) {
-    await db.execute(
-      sql`SELECT drop_chunks('library_snapshots', older_than => ${stamp}::timestamptz)`
+    if (!(await saveLibraryHistory(job))) return skipped(LIBRARY_STATS_BUSY);
+    await withExpiredSnapshotsLock((assertHeld) =>
+      dropLibrarySnapshotChunks({ end: new Date(stamp) }, assertHeld)
     );
   } else {
     await db.execute(
@@ -2373,36 +2578,14 @@ export async function processNormalizeLibrarySnapshotsJob(
   }
   console.log('[Maintenance] Dropped pre-changeover snapshot history, regenerating');
 
-  const backfill = await processBackfillLibrarySnapshotsJob(job);
-  if (!backfill.success) {
+  const failedLibraries: string[] = [];
+  const backfill = await processBackfillLibrarySnapshotsJob(job, (library) =>
+    failedLibraries.push(library)
+  );
+  if (!backfill.success) return { ...backfill, type: 'normalize_library_snapshots' };
+  if (failedLibraries.length > 0) {
+    await giveUpNormalizing(`The snapshot history of ${failedLibraries.join(', ')}`);
     return { ...backfill, type: 'normalize_library_snapshots' };
-  }
-
-  // The backfill's tail refreshes library_stats_daily only; without this,
-  // content_quality_daily keeps stale materializations for the dropped range.
-  // Batched for the same reason as the tail: one full-span CALL can OOM
-  // postgres on a memory-limited container.
-  if (timescale.extensionInstalled) {
-    try {
-      const earliest = await db.execute(sql`
-        SELECT MIN(snapshot_time)::date AS earliest FROM library_snapshots
-      `);
-      const earliestDate = (earliest.rows[0] as { earliest: string | null })?.earliest;
-      if (earliestDate) {
-        const failures = await safeFullRefreshAggregate(
-          'content_quality_daily',
-          new Date(earliestDate),
-          new Date()
-        );
-        if (failures.length > 0) {
-          console.warn(
-            `[Maintenance] ${failures.length} content_quality_daily refresh batch(es) failed; the refresh policy will fill the gaps`
-          );
-        }
-      }
-    } catch (err) {
-      console.warn('[Maintenance] content_quality_daily refresh after normalization failed:', err);
-    }
   }
 
   await setSetting('snapshotsNormalizedAt', new Date().toISOString());
@@ -2440,15 +2623,21 @@ export async function seedSnapshotsNormalizedAt(): Promise<void> {
  * dated 1970 filled with one snapshot chunk per day. The marker is set only
  * when every drop and refresh succeeded and nothing before the floor remains,
  * so a failed run is queued again at the next boot or library sync; re-runs
- * only resume retention.
+ * only resume retention, once nothing needs the raw snapshots it drops.
  */
 export async function processTrimPreFloorLibraryHistoryJob(
   job: Job<MaintenanceJobData>
 ): Promise<MaintenanceJobResult> {
   const type = 'trim_pre_floor_library_history';
   if ((await getSetting('libraryHistoryFlooredAt')) !== null) {
-    await scheduleLibrarySnapshotRetention(true);
-    return completeWithNothingToDo(type, 'Library history already trimmed to 2015');
+    const resumed = await resumeLibrarySnapshotCleanup(job);
+    return completeWithNothingToDo(
+      type,
+      resumed ? 'Library history already trimmed to 2015' : LIBRARY_STATS_BUSY
+    );
+  }
+  if (!(await saveLibraryHistory(job))) {
+    return completeWithNothingToDo(type, LIBRARY_STATS_BUSY);
   }
   const startTime = Date.now();
   const pubSubService = getPubSubService();
@@ -2473,8 +2662,7 @@ export async function processTrimPreFloorLibraryHistoryJob(
         activeJobProgress.message = `Dropped ${droppedSoFar} old library history chunks...`;
         await pubSubService?.publish(WS_EVENTS.MAINTENANCE_PROGRESS, activeJobProgress);
       }
-      await extendJobLock(job);
-      if (job.id) await extendHeavyOpsLock(job.id);
+      await extendLocks(job);
     }
   );
 
@@ -2514,20 +2702,55 @@ export async function processTrimPreFloorLibraryHistoryJob(
  * Queues the trim once per install; a database with nothing before the floor is
  * stamped instead. Retention is paused from the check on, so a trim waiting in
  * the queue is not overtaken by the policy's single large drop.
+ *
+ * Once stamped, the same job switches retention back on where a fill or rebuild that died left it
+ * off. It goes through the queue because that is refused while any maintenance job is pending: a
+ * history fill or rebuild loses days when the policy drops the raw snapshots it is working from.
  */
 export async function enqueueLibraryHistoryTrimIfNeeded(): Promise<boolean> {
-  if ((await getSetting('libraryHistoryFlooredAt')) !== null) return false;
-  if (await hasPreFloorLibraryHistory()) {
-    await scheduleLibrarySnapshotRetention(false);
-    // A trim finishing between the two checks resumed retention before this pause
+  if ((await getSetting('libraryHistoryFlooredAt')) === null) {
     if (await hasPreFloorLibraryHistory()) {
-      const jobId = await maybeEnqueueMaintenanceJob('trim_pre_floor_library_history', 'system');
-      return jobId !== null;
+      await scheduleLibrarySnapshotRetention(false);
+      // A trim may have finished between the two checks
+      if (await hasPreFloorLibraryHistory()) {
+        const jobId = await maybeEnqueueMaintenanceJob('trim_pre_floor_library_history', 'system');
+        return jobId !== null;
+      }
     }
+    await setSetting('libraryHistoryFlooredAt', new Date().toISOString());
   }
-  await scheduleLibrarySnapshotRetention(true);
-  await setSetting('libraryHistoryFlooredAt', new Date().toISOString());
-  return false;
+  if (!(await getTimescaleStatus()).extensionInstalled) return false;
+  if (Date.now() < libraryHistoryRetryAt || !(await isLibrarySnapshotRetentionPaused())) {
+    return false;
+  }
+  return (await maybeEnqueueMaintenanceJob('trim_pre_floor_library_history', 'system')) !== null;
+}
+
+/**
+ * Queues a refresh of the views of plays when one lacks days its policy no longer comes to, as a
+ * rebuild before 3.5.0 or an import could leave them. 'later' while something that fills them is
+ * under way or due, or the queue is busy.
+ */
+export async function enqueuePlayHistoryRefillIfNeeded(): Promise<'queued' | 'nothing' | 'later'> {
+  if (!(await getTimescaleStatus()).extensionInstalled) return 'nothing';
+  if (
+    (await getSetting('aggregatesBehind')) !== null ||
+    (await getBackfillMarker()) !== null ||
+    (await getHeavyOpsStatus()) !== null
+  ) {
+    return 'later';
+  }
+  const gaps = await playHistoryGaps();
+  if (gaps.length === 0) return 'nothing';
+  const jobId = await maybeEnqueueMaintenanceJob('full_aggregate_rebuild', 'system', {
+    trigger: 'auto',
+  });
+  if (!jobId) return 'later';
+  const views = [...new Set(gaps.map(({ aggregate }) => aggregate))].join(', ');
+  console.log(
+    `[Maintenance] ${views} lack(s) days with plays, which no statistic shows; filling them from the stored plays`
+  );
+  return 'queued';
 }
 
 /**
@@ -2863,7 +3086,7 @@ export async function isMaintenanceJobRunning(
  * disk issues, or TimescaleDB upgrades) and repairs them by decompressing and
  * letting the compression policy re-compress them naturally.
  */
-async function processRepairCorruptedChunksJob(
+export async function processRepairCorruptedChunksJob(
   job: Job<MaintenanceJobData>
 ): Promise<MaintenanceJobResult> {
   const startTime = Date.now();
@@ -2905,21 +3128,23 @@ async function processRepairCorruptedChunksJob(
       await publishProgress();
 
       // Get all compressed chunks for this hypertable
-      let compressedChunks: Array<{ chunk_name: string; chunk_schema: string }>;
+      let compressedChunks: Array<{
+        chunk_name: string;
+        chunk_schema: string;
+        range_start: string;
+        range_end: string;
+      }>;
       try {
         const chunksResult = await db.execute(
           sql.raw(`
-          SELECT chunk_name, chunk_schema
+          SELECT chunk_name, chunk_schema, range_start, range_end
           FROM timescaledb_information.chunks
           WHERE hypertable_name = '${table}'
             AND is_compressed = true
           ORDER BY range_start
         `)
         );
-        compressedChunks = chunksResult.rows as Array<{
-          chunk_name: string;
-          chunk_schema: string;
-        }>;
+        compressedChunks = chunksResult.rows as typeof compressedChunks;
       } catch {
         // Table might not be a hypertable
         continue;
@@ -2983,12 +3208,29 @@ async function processRepairCorruptedChunksJob(
             );
 
             try {
-              await db.execute(
-                sql.raw(`SELECT drop_chunks('${table}',
+              const drop = (executor: Pick<typeof db, 'execute'>) =>
+                executor.execute(
+                  sql.raw(`SELECT drop_chunks('${table}',
                 older_than => (SELECT range_end FROM timescaledb_information.chunks WHERE chunk_name = '${chunk.chunk_name}' LIMIT 1),
                 newer_than => (SELECT range_start FROM timescaledb_information.chunks WHERE chunk_name = '${chunk.chunk_name}' LIMIT 1)
               )`)
-              );
+                );
+              if (table === 'library_snapshots') {
+                // Both or neither: the hourly refresh policy empties a day whose rows are gone
+                await withExpiredSnapshotsLock((assertHeld) =>
+                  withoutHoldingUpReaders(async (tx) => {
+                    await assertHeld();
+                    await drop(tx);
+                    await writeBackStoredDays(
+                      new Date(chunk.range_start),
+                      new Date(chunk.range_end),
+                      tx
+                    );
+                  })
+                );
+              } else {
+                await drop(db);
+              }
               totalDropped++;
               console.log(
                 `[Maintenance] Dropped unrecoverable chunk: ${chunkFqn} (data in this time range was lost)`
@@ -3066,6 +3308,11 @@ async function processRepairCorruptedChunksJob(
  */
 export async function shutdownMaintenanceQueue(): Promise<void> {
   console.log('Shutting down maintenance queue...');
+
+  if (cleanupCheck) clearInterval(cleanupCheck);
+  cleanupCheck = null;
+  if (playHistoryCheck) clearTimeout(playHistoryCheck);
+  playHistoryCheck = null;
 
   if (maintenanceWorker) {
     await maintenanceWorker.close();

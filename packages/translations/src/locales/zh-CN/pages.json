@@ -149,8 +149,16 @@
     "resources": {
       "system": "系统",
       "perServer": "每台服务器",
+      "programOnly": "CPU 和内存为媒体服务器程序的使用量，而非整台机器的使用量。",
+      "windowAverage": "2 分钟平均",
+      "notReported": "未报告",
+      "tokenRejected": "令牌被拒绝",
+      "noTraffic": "无流量",
+      "needsPlugin": "需要 Tracearr 插件",
+      "pluginProblem": "插件未正常工作",
+      "lastReading": "上次读数，非当前值",
       "average": "平均：",
-      "total": ""
+      "total": "总计"
     },
     "unknownLocation": "未知位置",
     "unknownQuality": "未知画质",
@@ -414,7 +422,7 @@
     },
     "stream": {
       "notAvailable": "不适用",
-      "bitrateUnavailable": "Jellyfin 和 Emby 在转码期间不会暴露单独的视频和音频比特率，只能获取总媒体流比特率。",
+      "bitrateUnavailable": "Jellyfin、Emby、tofa 和 Silo 在转码期间不提供单独的视频和音频比特率，只能获取流的总比特率。",
       "rebuffers": "重新缓冲",
       "droppedFrames": "丢帧",
       "stereo": "立体声",
@@ -450,7 +458,6 @@
     "overview": {
       "lastUpdated": "最后更新：",
       "totalItems": "项目总数",
-      "shows": "剧集",
       "added": "已添加",
       "libraryGrowth": "媒体库增长",
       "failedToLoad": "加载库统计失败",
@@ -465,8 +472,8 @@
         "title": "这里还什么都没有",
         "description": "服务器媒体库同步完成后，电影和剧集就会显示在这里。"
       },
-      "movieCount_other": "{{count}} 部电影",
-      "showCount_other": "{{count}} 部剧集"
+      "movieCount_other": "{{count, number}} 部电影",
+      "showCount_other": "{{count, number}} 部剧集"
     },
     "quality": {
       "qualityEvolution": "质量进化",
@@ -476,8 +483,8 @@
       "codecBrowse": {
         "movies": "浏览电影",
         "shows": "浏览剧集",
-        "movieCount_other": "{{count}} 部电影",
-        "episodeCount_other": "{{count}} 集"
+        "movieCount_other": "{{count, number}} 部电影",
+        "episodeCount_other": "{{count, number}} 集"
       },
       "codec": {
         "title": "编解码器分布",
@@ -492,13 +499,14 @@
         "noMusic": {
           "title": "暂无音乐内容",
           "description": "媒体库中有音乐曲目后，就会显示音乐编解码器数据。"
-        }
+        },
+        "inOther": "归入“其他”"
       },
       "resolution": {
-        "tooltip": "<b>{{name}}</b>：{{total, number}} 个条目中的 {{value, number}} 个（{{percent}}%）",
-        "empty": "暂无 {{type}} 画质数据",
         "itemCount_other": "{{count, number}} 个项目"
-      }
+      },
+      "shareNote": "条形表示在各服务器项目中的占比",
+      "openFullSize": "以完整尺寸打开 {{server}}"
     },
     "storage": {
       "totalStorage": "总存储",
@@ -522,8 +530,7 @@
       "duplicatesTitle": "副本",
       "duplicatesSubtitle": "以多个物理文件存储的条目，分布于不同服务器、媒体库和版本。",
       "growthPreChangeover": "基于预更新历史",
-      "loadingDuplicates": "正在加载复制……",
-      "duplicatesFailed": "加载质量数据失败",
+      "duplicatesFailed": "加载重复项失败",
       "noDuplicatesTitle": "没有找到重复的记录",
       "noDuplicatesDesc": "未检测到多于一个物理文件的标题。",
       "colTitle": "标题",
@@ -545,8 +552,8 @@
       },
       "stale": {
         "tabs": {
-          "neverWatched": "从未观看（{{count}}）",
-          "stale": "长期未看内容（{{count}}）"
+          "neverWatched": "从未观看（{{count, number}}）",
+          "stale": "长期未看内容（{{count, number}}）"
         },
         "empty": {
           "title": "暂无长期未看的内容",
@@ -591,18 +598,19 @@
         "versions": "版本",
         "label": "{{confidence}}（{{match}}）"
       },
-      "groupCount_other": "{{count}} 组",
-      "itemCount_other": "{{count}} 个项目"
+      "shrinkPerMonth": "每月 -{{size}}",
+      "groupCount_other": "{{count, number}} 组",
+      "itemCount_other": "{{count, number}} 个项目",
+      "predictedIn_other": "{{count}} 天后"
     },
     "watch": {
-      "watched": "观看了",
       "totalWatchTime": "总观看时长",
       "completed": "已完成",
       "peakHour": "高峰小时",
       "viewingHours": "查看时间",
       "peak": "峰值：",
       "viewingTrend": "观看趋势",
-      "busiest": "最重要的版本：",
+      "busiest": "最繁忙：",
       "quietest": "安静：",
       "bingeHighlights": "追剧亮点",
       "bingeHighlightsDesc": "观看模式最密集的剧集。",
@@ -626,8 +634,8 @@
           "description": "连续观看多集即可看到追剧模式。"
         }
       },
-      "percentWatchedValue": "已观看 {{pct}}%",
-      "avgPerItemValue": "每项平均 {{value}}",
+      "playedOfValue": "共 {{total, number}} 个项目，占 {{pct}}%",
+      "avgPlaysPerItemValue": "平均每个项目播放 {{value}} 次",
       "top": {
         "movies": {
           "empty": {
@@ -723,11 +731,7 @@
         "titles_other": "{{count, number}} 个条目"
       },
       "monthly": {
-        "watchCount": "观看次数",
-        "empty": {
-          "title": "暂无观看数据",
-          "description": "数据可用后，观看趋势就会显示在这里"
-        }
+        "watchCount": "观看次数"
       },
       "growth": {
         "empty": {
@@ -736,29 +740,24 @@
         }
       },
       "hourly": {
-        "watches": "观看",
-        "empty": {
-          "title": "暂无按小时数据",
-          "description": "数据可用后，按小时的观看分布就会显示在这里"
-        }
+        "watches": "观看"
       },
       "completion": {
         "inProgress": "进行中",
-        "notStarted": "未开始",
+        "notPlayedInRange": "此范围内未播放",
         "empty": {
-          "title": "暂无完成度数据",
-          "description": "观看数据可用后，完成度细分就会显示在这里"
-        },
-        "tooltip_other": "<b>{{count}}</b> 个项目 ({{percent}}%)"
+          "title": "暂无完成度数据"
+        }
       },
-      "watchesValue_other": "观看次数：{{count}}"
+      "ownScale": "每个图表使用各自的刻度",
+      "watchesValue_other": "观看次数：{{count, number}}"
     }
   },
   "activity": {
     "playsOverTime": "播放次数趋势",
-    "hoursOverTime": "",
-    "totalHours": "",
-    "perPlay": "",
+    "hoursOverTime": "观看时长趋势",
+    "totalHours": "总计 {{value}}",
+    "perPlay": "平均每次播放 {{value}}",
     "concurrentStreams": "并发流",
     "engagementBreakdown": "参与度分析",
     "howUsersEngage": "用户如何参与内容",
@@ -1004,7 +1003,7 @@
       "message_client": {
         "label": "消息客户端",
         "description": "向媒体播放器发送消息",
-        "hint": "Jellyfin 和 Emby 仅限Plex在杀死一个流时支持消息。",
+        "hint": "仅限 Jellyfin、Emby 和 Silo。未与 Silo 保持实时连接的 Silo 播放器收不到消息。Plex 和 tofa 仅在终止流时显示消息。",
         "fields": {
           "target": {
             "description": "哪个会话要消息"
@@ -1232,9 +1231,9 @@
         "total": "累计"
       },
       "playedFor": {
-        "prefix": "",
-        "unit": "",
-        "pauseResets": ""
+        "prefix": "观众已播放",
+        "unit": "分钟未中断",
+        "pauseResets": "暂停一分钟或更久将重新计时"
       },
       "inactiveFor": {
         "prefix": "账户已不活跃",
@@ -1242,8 +1241,8 @@
         "unit": "天"
       },
       "mediaAdded": {
-        "prefix": "",
-        "unit": ""
+        "prefix": "媒体添加后，等待",
+        "unit": "分钟以收集同一剧集的更多单集"
       },
       "rows": {
         "toggle": "包含 {{name}}",
@@ -1336,16 +1335,16 @@
         "sessionPaused": "媒体流暂停",
         "sessionHeldFor": "媒体流已暂停 {{duration}}",
         "sessionHeldForTotal": "媒体流累计已暂停 {{duration}}",
-        "sessionPlayedFor": "",
-        "sessionPlayedForReset": "",
+        "sessionPlayedFor": "观众已连续播放 {{duration}}",
+        "sessionPlayedForReset": "观众已连续播放 {{duration}}，暂停一分钟或更久将重新计时",
         "sessionWatched": "媒体流被判定为已观看",
         "accountInactiveFor": "账户已不活跃 {{duration}}",
         "accountNewDevice": "一个帐户从新设备播放",
         "accountTrustChanged": "账户信任分数发生变化",
         "accountMediaDownloaded": "账户下载媒体",
         "mediaAdded": "新增媒体",
-        "mediaAddedNoWait": "",
-        "mediaAddedWait": "",
+        "mediaAddedNoWait": "新增媒体，不暂缓消息",
+        "mediaAddedWait": "新增媒体，等待 {{duration}} 以收集同一剧集的更多单集",
         "mediaUpgraded": "媒体升级",
         "serverDown": "服务器宕机",
         "serverUp": "服务器恢复",
@@ -1975,9 +1974,9 @@
         "keywords": "暂停 空闲 离开 停止 终止 回收"
       },
       "stop-continuous-play": {
-        "name": "",
-        "description": "",
-        "keywords": ""
+        "name": "停止持续播放的媒体流",
+        "description": "当观众的连续播放时长超过你允许的分钟数时，停止该媒体流。",
+        "keywords": "追剧 刷剧 睡着 仍在观看 忘记关 停止 终止 关闭"
       },
       "media-added": {
         "name": "新增媒体",
@@ -2114,9 +2113,9 @@
           "synonyms": "暂停、空闲、弃置、卡住、离开"
         },
         "sessionPlayedFor": {
-          "label": "",
-          "description": "",
-          "synonyms": ""
+          "label": "观众连续播放不中断",
+          "description": "观众在同一台设备上连续播放的时间超过了设定的分钟数。",
+          "synonyms": "追剧, 刷剧, 睡着, 仍在观看, 忘记关, 连续播放"
         },
         "sessionWatched": {
           "description": "媒体流超过在设置中为其媒体类型设定的观看阈值。",
@@ -2388,7 +2387,10 @@
     "interruptionDescription": "一个或多个后端服务已不可用。当连接恢复时，此页面将自动刷新。",
     "unreachable": "暂时无法连接 Tracearr 服务器。实时更新已暂停，稍后会自动恢复。",
     "restoreTitle": "正在从备份还原……",
+    "restoreDuration": "这可能需要一段时间，数据库较大时耗时更长。完成后页面会重新加载。",
     "restoreFailed": "还原失败",
+    "restoreDataUnchanged": "您的数据未被更改。Tracearr 重新启动后，所有者会看到原因。",
+    "restoreRecovering": "Tracearr 正在尝试重新启动。如果此页面一直显示，请检查服务器日志。",
     "restorePhase": {
       "validating": "验证备份",
       "creating_restore_point": "创建还原点",
@@ -2401,7 +2403,7 @@
     },
     "initStep": {
       "migrations": "正在迁移应用数据库",
-      "timescale": "正在准备时间 Db (升级后可能需要一段时间)",
+      "timescale": "正在准备 TimescaleDB（升级后可能需要一段时间）",
       "services": "正在启动服务"
     },
     "doNotRestart": "运行时不要重新启动或停止服务器。中断它可以让数据库处于半升级状态。"
@@ -2432,6 +2434,7 @@
     "lastSeen": "最近出现",
     "areaName": "{{name}} 区域",
     "areaPlaces": "地点",
+    "onlyServer": "仅 {{server}} 以彩色显示",
     "noneInView": "地图的这一区域没有位置",
     "showAll": "显示全部",
     "streamCount_other": "{{count, number}} 个流",
@@ -2442,12 +2445,14 @@
   },
   "devices": {
     "analyzedSessions": "已分析的会话",
+    "analyzedSessionsScope": "此范围内所有视频编解码器已知的会话。没有编解码器信息的会话不计入。",
     "directPlayRate": "直接播放率",
     "videoAndAudio": "视频 + 音频",
     "uniqueDevices": "唯一设备",
     "uniqueCodecs": "唯一编解码器",
     "deviceHealth": "设备健康",
     "deviceHealthDesc": "按设备类型统计的直接播放率。",
+    "deviceHealthOrder": "按转码会话数排序。",
     "transcodeHotspots": "转码热点",
     "transcodeHotspotsDesc": "导致转码最多的组合。",
     "deviceAndCodec": "设备 + 解码器",
@@ -2456,12 +2461,14 @@
     "noTranscodeHotspots": "无转码热点",
     "compatibilityMatrix": "兼容矩阵表",
     "compatibilityMatrixDesc": "按设备和视频编解码器统计的直接播放率，按会话数排序。",
+    "compatibilityMatrixServers": "按服务器和视频编解码器统计的直接播放率。打开某个服务器可查看其设备。",
     "noDeviceDataPeriod": "在此期间没有设备数据",
     "legend": "说明:",
-    "directPlayHigh": "*80% direct",
+    "directPlayHigh": "≥80% 直接播放",
     "directPlayMid": "50-79%",
     "directPlayLow": "<50%",
-    "analyzedSessionsTooltip_other": "设备 + 编解码器组合中的会话，至少 {{count}} 个会话且编解码器已知。罕见组合和没有编解码器信息的会话不计入。"
+    "transcodedOf_other": "{{sessions, number}} 个会话中有 {{count, number}} 个转码",
+    "compatibilityMatrixMinimum_other": "会话少于 {{count}} 个的设备与编解码器组合不会显示。"
   },
   "downloads": {
     "dataDownloaded": "已下载数据",
@@ -2479,24 +2486,35 @@
   "statsBandwidth": {
     "dataTransferred": "已传输数据",
     "avgBitrate": "平均比特率",
-    "avgBitrateMbps": "平均比特率 (Mbps)",
     "peakBitrate": "高峰{{value}}Mbps",
     "totalWatchTime": "总观看时长",
     "uniqueUsers": "唯一用户",
-    "dailyUsage": "每日带宽使用",
-    "dailyUsageDesc": "随时间变化的平均码率与会话数量。",
+    "dailyUsage": "带宽使用情况",
+    "usageView": "图表显示的内容",
+    "usageData": "已传输的数据，包括本地流。",
+    "usageAverage": "会话的平均比特率，包括本地流。这是速率，不是数据量。",
+    "usageByWeek": "每周一个数值。",
+    "usageByMonth": "每月一个数值。",
+    "sessionsPerDay": "每日会话数",
+    "sessionsPerWeek": "每周会话数",
+    "sessionsPerMonth": "每月会话数",
+    "listPeriod": "列表中显示的时间段",
+    "wholeRange": "整个范围",
+    "serverPeak": "最高峰值",
+    "serverPeaks": "各服务器最高峰值",
+    "chooseServer": "选择一个服务器，即可在上方以其颜色显示。",
     "noData": "没有可用的带宽数据",
     "topPeopleTitle": "按数据量排名的人",
     "topPeopleCaption": "此范围内的前五名",
-    "peakCombined": "",
-    "peakCombinedDesc": "",
-    "hoursByBitrate": "",
-    "streamScope": "",
-    "remoteStreams": "",
-    "allStreams": "",
-    "shareOfStreaming": "",
-    "bandRange": "",
-    "streamsAtPeak_other": ""
+    "peakCombined": "峰值总比特率",
+    "peakCombinedDesc": "所选服务器同时播放的所有流比特率合计的最高值。按每条流播放期间报告的比特率计算；不含暂停时间。",
+    "hoursByBitrate": "按比特率统计的时长",
+    "streamScope": "统计的流",
+    "remoteStreams": "远程",
+    "allStreams": "所有流",
+    "shareOfStreaming": "占播放时间的 {{value}}%",
+    "bandRange": "{{from}} 至 {{to}}",
+    "streamsAtPeak_other": "{{count, number}} 条流"
   },
   "statsUsers": {
     "noActivity": "尚无活动",
@@ -2510,10 +2528,10 @@
     },
     "summary": {
       "active": "活跃的人",
-      "activeOf": "共 {{total}} 人",
+      "activeOf": "共 {{total, number}} 人",
       "topThreeShare": "前三名占比",
       "transcoderShare": "最高转码占比",
-      "transcodesOf": "{{total}} 次转码中的 {{top}} 次",
+      "transcodesOf": "{{total, number}} 次转码中的 {{top, number}} 次",
       "quiet": "沉寂的人",
       "quietDays": "{{days}} 天或更久"
     },
@@ -2692,7 +2710,7 @@
         "title": "各类型的趋势"
       },
       "chart": {
-        "itemCount_other": "{{count}} 个标题"
+        "itemCount_other": "{{count, number}} 个标题"
       },
       "table": {
         "title": "流派分类",
@@ -2716,7 +2734,7 @@
         "topArtists": "热门艺人",
         "browse": "浏览此类型",
         "allGenresPeak": "所有类型峰值 {{hour}}",
-        "artistCount_other": "{{count}} 位艺术家"
+        "artistCount_other": "{{count, number}} 位艺术家"
       }
     },
     "detail": {
@@ -2763,7 +2781,7 @@
           "caption": "恢复链，排除短会话"
         },
         "watchTime": {
-          "detail": "最近 30 天 +{{hours}} 小时"
+          "detail": "最近 30 天 +{{hours, number}} 小时"
         },
         "viewers": {
           "label": "观众",
@@ -2925,8 +2943,8 @@
           "watch_time": "观看时长",
           "viewers": "观看人数"
         },
-        "count": "共 {{total}} 个标题中的 {{loaded}} 个 · {{size}}",
-        "countTotal_other": "{{count}} 个标题 · {{size}}"
+        "count": "共 {{total, number}} 个标题中的 {{loaded, number}} 个 · {{size}}",
+        "countTotal_other": "{{count, number}} 个标题 · {{size}}"
       },
       "scrubber": {
         "label": "跳转到字母",
@@ -3007,7 +3025,7 @@
         "neverPlayed": "从未播放过",
         "ofLanded": "占已完成的 {{share}}",
         "onDisk": "{{size}}在磁盘上",
-        "landedOf_other": "{{count}} 个已到达"
+        "landedOf_other": "{{count, number}} 个已完成"
       }
     },
     "funnel": {
@@ -3016,13 +3034,13 @@
       "requested": "已请求",
       "landed": "已到达",
       "watched": "已观看",
-      "share": "{{total}} 次请求中的 {{count}} 次",
+      "share": "{{total, number}} 次请求中的 {{count, number}} 次",
       "empty": "暂无申请记录"
     },
     "unplayed": {
       "title": "登陆但从未播放",
       "description": "下载是因为有人问过，而且在这些服务器上没有一个账号按下一次播放。",
-      "emptyTitle": "降落的所有东西都玩了",
+      "emptyTitle": "所有已到达的内容都已播放",
       "emptyDescription": "这里没有任何东西可以没有理由地持有磁盘。"
     },
     "outcomes": {

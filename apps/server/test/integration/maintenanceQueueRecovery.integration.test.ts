@@ -59,6 +59,7 @@ vi.mock('../../src/db/timescale.js', async (importOriginal) => {
 });
 
 import { rebuildTimescaleViews } from '../../src/db/timescale.js';
+import { holdTimescaleJobs } from './libraryTrimTestHelpers.js';
 
 const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:6380';
 const BULL_PREFIX = `${getRedisPrefix()}bull`;
@@ -94,6 +95,8 @@ async function crashActiveJob(): Promise<string> {
   await crashViaWorker();
   return jobId;
 }
+
+holdTimescaleJobs();
 
 describe('maintenance queue: clearStuckMaintenanceJobs on an active job', () => {
   afterEach(async () => {
@@ -456,6 +459,42 @@ describe('backfill_library_snapshots: duplicate writes blocked under concurrency
     // Exactly one snapshot per day with valid items - not double-counted by
     // the second run, not undercounted either.
     expect((total.rows[0] as { c: number }).c).toBe(days);
+  }, 30000);
+
+  // As when a stalled job is picked up again while its first run is still going
+  it('finishes a run that another one overtook, and keeps the raw snapshots until both are done', async () => {
+    const server = await createTestServer({ type: 'plex' });
+    await db.insert(libraryItems).values({
+      serverId: server.id,
+      libraryId: 'lib-overtaken',
+      ratingKey: 'overtaken-item',
+      title: 'Overtaken',
+      mediaType: 'movie',
+      fileSize: 1_000_000,
+      createdAt: new Date(),
+    });
+    const retentionScheduled = async () => {
+      const result = await db.execute(sql`
+        SELECT scheduled FROM timescaledb_information.jobs
+        WHERE proc_name = 'policy_retention' AND hypertable_name = 'library_snapshots'
+      `);
+      return (result.rows[0] as { scheduled: boolean }).scheduled;
+    };
+    let scheduledInBetween: boolean | undefined;
+    let overtake = async (): Promise<void> => {
+      overtake = async () => undefined;
+      await processBackfillLibrarySnapshotsJob(stubJob('overtaking'));
+      scheduledInBetween = await retentionScheduled();
+    };
+
+    const result = await processBackfillLibrarySnapshotsJob({
+      ...stubJob('overtaken'),
+      extendLock: () => overtake(),
+    } as unknown as Job<MaintenanceJobData>);
+
+    expect(result).toMatchObject({ success: true, errors: 0 });
+    expect(scheduledInBetween).toBe(false);
+    expect(await retentionScheduled()).toBe(true);
   }, 30000);
 });
 

@@ -151,6 +151,14 @@
     "resources": {
       "system": "Système",
       "perServer": "par serveur",
+      "programOnly": "",
+      "windowAverage": "",
+      "notReported": "",
+      "tokenRejected": "",
+      "noTraffic": "",
+      "needsPlugin": "",
+      "pluginProblem": "",
+      "lastReading": "",
       "average": "Moy:",
       "total": ""
     },
@@ -474,7 +482,6 @@
     "overview": {
       "lastUpdated": "Dernière mise à jour :",
       "totalItems": "Total des articles",
-      "shows": "séries",
       "added": "Ajouté",
       "libraryGrowth": "Développement de la bibliothèque",
       "failedToLoad": "Impossible de charger les statistiques de la bibliothèque",
@@ -520,14 +527,15 @@
         "noMusic": {
           "title": "",
           "description": ""
-        }
+        },
+        "inOther": ""
       },
       "resolution": {
-        "tooltip": "",
-        "empty": "",
         "itemCount_one": "",
         "itemCount_other": ""
-      }
+      },
+      "shareNote": "",
+      "openFullSize": ""
     },
     "storage": {
       "totalStorage": "Stockage total",
@@ -551,7 +559,6 @@
       "duplicatesTitle": "Doublons",
       "duplicatesSubtitle": "Titres stockés en tant que plus d'un fichier physique, entre les serveurs, les bibliothèques et les versions",
       "growthPreChangeover": "basé sur l'historique de pré-mise à jour",
-      "loadingDuplicates": "Chargement des doublons...",
       "duplicatesFailed": "Échec du chargement des doublons",
       "noDuplicatesTitle": "Aucun doublon trouvé",
       "noDuplicatesDesc": "Aucun titre avec plus d'un fichier physique détecté.",
@@ -623,13 +630,15 @@
         "versions": "",
         "label": ""
       },
+      "shrinkPerMonth": "",
       "groupCount_one": "",
       "groupCount_other": "",
       "itemCount_one": "",
-      "itemCount_other": ""
+      "itemCount_other": "",
+      "predictedIn_one": "",
+      "predictedIn_other": ""
     },
     "watch": {
-      "watched": "Vu",
       "totalWatchTime": "Temps de visionnage total",
       "completed": "Terminé",
       "peakHour": "Heure du pic",
@@ -660,8 +669,8 @@
           "description": ""
         }
       },
-      "percentWatchedValue": "",
-      "avgPerItemValue": "",
+      "playedOfValue": "",
+      "avgPlaysPerItemValue": "",
       "top": {
         "movies": {
           "empty": {
@@ -760,11 +769,7 @@
         "titles_other": ""
       },
       "monthly": {
-        "watchCount": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watchCount": ""
       },
       "growth": {
         "empty": {
@@ -773,22 +778,16 @@
         }
       },
       "hourly": {
-        "watches": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watches": ""
       },
       "completion": {
         "inProgress": "",
-        "notStarted": "",
+        "notPlayedInRange": "",
         "empty": {
-          "title": "",
-          "description": ""
-        },
-        "tooltip_one": "",
-        "tooltip_other": ""
+          "title": ""
+        }
       },
+      "ownScale": "",
       "watchesValue_one": "",
       "watchesValue_other": ""
     }
@@ -1049,7 +1048,7 @@
       "message_client": {
         "label": "Message Client",
         "description": "Envoyer un message au lecteur multimédia",
-        "hint": "Jellyfin et Emby uniquement. Plex ne prend en charge que les messages lorsque vous tuez un flux.",
+        "hint": "Jellyfin, Emby et Silo uniquement. Un lecteur Silo sans connexion en direct à Silo ne le reçoit pas. Plex et tofa n'affichent un message que lorsque vous interrompez un flux.",
         "fields": {
           "target": {
             "description": "À quelles sessions envoyer le message"
@@ -2448,7 +2447,10 @@
     "interruptionDescription": "Un ou plusieurs services backend sont actuellement indisponibles. Cette page s’actualisera automatiquement lorsque la connexion sera rétablie.",
     "unreachable": "",
     "restoreTitle": "Restauration de la sauvegarde...",
+    "restoreDuration": "",
     "restoreFailed": "Échec de la restauration",
+    "restoreDataUnchanged": "",
+    "restoreRecovering": "",
     "restorePhase": {
       "validating": "Validation de la sauvegarde",
       "creating_restore_point": "Création d'un point de restauration",
@@ -2492,6 +2494,7 @@
     "lastSeen": "",
     "areaName": "",
     "areaPlaces": "",
+    "onlyServer": "",
     "noneInView": "",
     "showAll": "",
     "streamCount_one": "",
@@ -2507,12 +2510,14 @@
   },
   "devices": {
     "analyzedSessions": "Sessions analysées",
+    "analyzedSessionsScope": "",
     "directPlayRate": "Taux de lecture directe",
     "videoAndAudio": "Vidéo + audio",
     "uniqueDevices": "Appareils uniques",
     "uniqueCodecs": "Codecs uniques",
     "deviceHealth": "Santé de l'appareil",
     "deviceHealthDesc": "Taux de lecture directe par type d'appareil",
+    "deviceHealthOrder": "",
     "transcodeHotspots": "Points chauds de transcodage",
     "transcodeHotspotsDesc": "Combinaisons causant le plus de transcodes",
     "deviceAndCodec": "Appareil + Codec",
@@ -2521,13 +2526,16 @@
     "noTranscodeHotspots": "Aucun hotspot de transcodage",
     "compatibilityMatrix": "Matrice de compatibilité",
     "compatibilityMatrixDesc": "Taux de lecture directe par appareil et codec vidéo. Trié par volume de session.",
+    "compatibilityMatrixServers": "",
     "noDeviceDataPeriod": "Aucune donnée de l'appareil pendant cette période",
     "legend": "Légende :",
-    "directPlayHigh": "<unk> 80% Direct",
+    "directPlayHigh": "≥80% Direct",
     "directPlayMid": "",
     "directPlayLow": "",
-    "analyzedSessionsTooltip_one": "",
-    "analyzedSessionsTooltip_other": "Sessions correspondant à des combinaisons « appareil + codec » comportant au moins {{count}} sessions et dont le codec est connu. Les combinaisons rares et les sessions pour lesquelles aucune information sur le codec n'est disponible ne sont pas prises en compte."
+    "transcodedOf_one": "",
+    "transcodedOf_other": "",
+    "compatibilityMatrixMinimum_one": "",
+    "compatibilityMatrixMinimum_other": ""
   },
   "downloads": {
     "dataDownloaded": "",
@@ -2546,12 +2554,23 @@
   "statsBandwidth": {
     "dataTransferred": "Données transférées",
     "avgBitrate": "Débit moyen",
-    "avgBitrateMbps": "Débit moyen (Mbps)",
     "peakBitrate": "Pic : {{value}} Mbit/s",
     "totalWatchTime": "Temps de visionnage total",
     "uniqueUsers": "Utilisateurs uniques",
-    "dailyUsage": "Utilisation quotidienne de la bande passante",
-    "dailyUsageDesc": "Débit moyen et nombre de sessions au fil du temps",
+    "dailyUsage": "Utilisation de la bande passante",
+    "usageView": "",
+    "usageData": "",
+    "usageAverage": "",
+    "usageByWeek": "",
+    "usageByMonth": "",
+    "sessionsPerDay": "",
+    "sessionsPerWeek": "",
+    "sessionsPerMonth": "",
+    "listPeriod": "",
+    "wholeRange": "",
+    "serverPeak": "",
+    "serverPeaks": "",
+    "chooseServer": "",
     "noData": "Aucune donnée de bande passante disponible",
     "topPeopleTitle": "",
     "topPeopleCaption": "",
@@ -2563,6 +2582,7 @@
     "allStreams": "",
     "shareOfStreaming": "",
     "bandRange": "",
+    "streamsAtPeak_one": "",
     "streamsAtPeak_other": ""
   },
   "statsUsers": {
@@ -2763,8 +2783,8 @@
         "title": ""
       },
       "chart": {
-        "itemCount_one": "{{count}} titre",
-        "itemCount_other": "{{count}} titres"
+        "itemCount_one": "{{count, number}} titre",
+        "itemCount_other": "{{count, number}} titres"
       },
       "table": {
         "title": "",
@@ -2838,7 +2858,7 @@
           "caption": ""
         },
         "watchTime": {
-          "detail": "+{{hours}} heures dans les 30 derniers jours"
+          "detail": "+{{hours, number}} heures dans les 30 derniers jours"
         },
         "viewers": {
           "label": "",
@@ -3007,9 +3027,9 @@
           "watch_time": "Temps de visionnage",
           "viewers": "Spectateurs"
         },
-        "count": "{{loaded}} sur {{total}} titres · {{size}}",
-        "countTotal_one": "{{count}} titre · {{size}}",
-        "countTotal_other": "{{count}} titres · {{size}}"
+        "count": "{{loaded, number}} sur {{total, number}} titres · {{size}}",
+        "countTotal_one": "{{count, number}} titre · {{size}}",
+        "countTotal_other": "{{count, number}} titres · {{size}}"
       },
       "scrubber": {
         "label": "Aller à la lettre",

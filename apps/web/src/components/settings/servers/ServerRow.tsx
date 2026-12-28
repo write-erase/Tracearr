@@ -21,6 +21,7 @@ import {
   type RequestService,
   type Server,
   type ServerConnectionStatus,
+  type ServerDownReason,
 } from '@tracearr/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -47,13 +48,13 @@ import { RealtimeSetupDialog } from '@/components/settings/servers/RealtimeSetup
 import { useRequestServiceActions } from '@/components/settings/request-services';
 import { cn } from '@/lib/utils';
 import { formatDate } from '@/lib/dateFormat';
-import { isJellyfinEmby } from '@/lib/serverType';
-
-const PLUGIN_ISSUES = ['blocked', 'restart_required', 'malfunctioned'];
+import { serverColor } from '@/lib/serverColors';
+import { isJellyfinEmby, isPluginFault } from '@/lib/serverType';
 
 export function ServerRow({
   server,
   connectionStatus,
+  down,
   onSync,
   onDelete,
   onEdit,
@@ -67,6 +68,8 @@ export function ServerRow({
 }: {
   server: Server;
   connectionStatus?: ServerConnectionStatus;
+  /** Set while Tracearr cannot use the server. */
+  down?: { reason?: ServerDownReason };
   onSync: () => void;
   onDelete: () => void;
   onEdit: () => void;
@@ -78,7 +81,7 @@ export function ServerRow({
   requestService?: { service: RequestService | undefined } | undefined;
   ownerLink?: OwnerLinkServer | undefined;
 }) {
-  const { t } = useTranslation(['settings', 'common']);
+  const { t } = useTranslation(['settings', 'common', 'pages']);
   const [realtimeDialog, setRealtimeDialog] = useState<'setup' | 'update' | null>(null);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: server.id,
@@ -107,9 +110,7 @@ export function ServerRow({
       : t('servers.added', {
           date: formatDate(new Date(server.createdAt), { dateStyle: 'medium' }),
         }),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter(Boolean);
 
   const menuGroups = [
     <Fragment key="server">
@@ -152,7 +153,7 @@ export function ServerRow({
         <Item
           variant="outline"
           className={cn(server.color && 'border-l-4', isDragging && 'ring-primary ring-2')}
-          style={server.color ? { borderLeftColor: server.color } : undefined}
+          style={{ borderLeftColor: serverColor(server.color) }}
         >
           <ItemMedia className="gap-2">
             {isDraggable && (
@@ -180,6 +181,14 @@ export function ServerRow({
           <ItemContent className="min-w-0 flex-[1_1_16rem]">
             <ItemTitle className="flex-wrap">
               <span className={cn(historical && 'text-muted-foreground')}>{server.name}</span>
+              {down && (
+                <Badge variant="danger">
+                  <AlertTriangle aria-hidden="true" />
+                  {down.reason === 'unauthorized'
+                    ? t('pages:dashboard.resources.tokenRejected')
+                    : t('common:states.unreachable')}
+                </Badge>
+              )}
               {!historical && (
                 <RealtimeStatus
                   server={server}
@@ -206,7 +215,11 @@ export function ServerRow({
               {historical && <Badge variant="outline">{t('servers.historical')}</Badge>}
             </ItemTitle>
 
-            <ItemDescription className="text-xs wrap-anywhere">{meta}</ItemDescription>
+            <ItemDescription className="flex flex-wrap gap-x-4 text-xs wrap-anywhere">
+              {meta.map((fact) => (
+                <span key={fact}>{fact}</span>
+              ))}
+            </ItemDescription>
 
             {(requests.fact || account.fact) && (
               <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 text-xs">
@@ -377,8 +390,6 @@ function RealtimeStatus({
     // Dispatcharr's WebSocket and its metrics plugin report like the SSE plugin (fork)
     case 'ssePlugin':
     case 'dispatcharrRealtime': {
-      const hasPluginIssue =
-        !!connectionStatus?.pluginIssue && PLUGIN_ISSUES.includes(connectionStatus.pluginIssue);
       const dispatcharr = profile.liveEvents === 'dispatcharrRealtime';
       const pluginHint = connectionStatus?.pluginVersion
         ? t(dispatcharr ? 'servers.realtimePluginDispatcharr' : 'servers.realtimePlugin', {
@@ -391,7 +402,7 @@ function RealtimeStatus({
             checking
           ) : connectionStatus.mode === 'realtime' ? (
             realtime(pluginHint)
-          ) : hasPluginIssue ? (
+          ) : isPluginFault(connectionStatus.pluginIssue) ? (
             <StatusBadge variant="danger" hint={pluginHint} onClick={() => onOpenDialog('setup')}>
               <AlertTriangle aria-hidden="true" />
               {t('servers.realtimeError')}

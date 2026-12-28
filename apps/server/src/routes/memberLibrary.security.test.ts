@@ -249,10 +249,10 @@ describe('media detail for a member', () => {
           })
         : null
     );
-    vi.mocked(db.execute).mockResolvedValue({ rows: [{ hidden: true }] } as never);
+    vi.mocked(db.execute).mockResolvedValue({ rows: [{ id: MEDIA }] } as never);
     await build(member);
 
-    for (const path of ['', '/children', '/season-heat']) {
+    for (const path of ['', '/children', '/season-heat', '/stats', '/watchers', '/history']) {
       const res = await app.inject({ method: 'GET', url: `/library/media/${MEDIA}${path}` });
       expect(res.statusCode).toBe(404);
     }
@@ -260,6 +260,8 @@ describe('media detail for a member', () => {
       executed().some((q) => q.text.includes('NOT EXISTS') && q.params.includes('lib-1'))
     ).toBe(true);
     expect(getSeasonHeat).not.toHaveBeenCalled();
+    expect(getMediaStats).not.toHaveBeenCalled();
+    expect(getMediaWatchers).not.toHaveBeenCalled();
   });
 
   it('hides a title with no library copies from a limited member unless their own account played it', async () => {
@@ -272,7 +274,7 @@ describe('media detail for a member', () => {
           })
         : null
     );
-    vi.mocked(db.execute).mockResolvedValue({ rows: [{ hidden: true }] } as never);
+    vi.mocked(db.execute).mockResolvedValue({ rows: [{ id: MEDIA }] } as never);
     await build(member);
 
     expect((await app.inject({ method: 'GET', url: `/library/media/${MEDIA}` })).statusCode).toBe(
@@ -283,7 +285,7 @@ describe('media detail for a member', () => {
     expect(probe?.text).toContain('merged_into_id');
     expect(probe?.params).toContain(OWN);
 
-    vi.mocked(db.execute).mockResolvedValue({ rows: [{ hidden: false }] } as never);
+    vi.mocked(db.execute).mockResolvedValue({ rows: [] } as never);
     expect(
       (await app.inject({ method: 'GET', url: `/library/media/${MEDIA}` })).statusCode
     ).not.toBe(404);
@@ -348,8 +350,13 @@ describe('media detail for a member', () => {
       plays: 1,
       watch_time_ms: 0,
       completion_pct: null,
+      furthest_pct: null,
       last_watched_day: null,
       distinct_episodes_watched: null,
+      finished: false,
+      episodes_finished: null,
+      episodes_available: null,
+      person: { furthest_pct: null, finished: false, episodes_finished: null },
     });
     vi.mocked(getMediaWatchers).mockResolvedValue([
       watcher(OWN, 'u-member'),
@@ -385,12 +392,6 @@ describe('browse and shelves for a member', () => {
     recentlyAddedAlbums: [{ serverId: SERVER, ratingKey: 'album-1', title: 'Discovery' }],
     mostPlayedArtists: [{ ...shelf(MEDIA), mediaType: 'artist', plays: 7, viewers: 3, rank: 1 }],
     deadWeight: [shelf(MEDIA)],
-    kpis: {
-      hoursWatched: 1,
-      watchedInPeriod: { titlesTouched: 2, totalTitles: 5 },
-      deadWeight: { count: 1, totalBytes: 10 },
-      newlyAdded: { count: 3, totalBytes: 30, playedCount: 2 },
-    },
     meta: {},
   };
 
@@ -415,17 +416,8 @@ describe('browse and shelves for a member', () => {
     expect(body.mostPopularMovies).toHaveLength(1);
     expect(body.mostPopularMovies[0].watchedState).toBe('watched');
     expect(body.recentlyUpdated).toEqual([]);
-    expect(body.kpis).not.toHaveProperty('hoursWatched');
-    expect(body.kpis.watchedInPeriod).toEqual({ totalTitles: 5 });
-    expect(body.kpis.newlyAdded).toEqual({ count: 3, totalBytes: 30 });
-    expect(withActivity.kpis.newlyAdded.playedCount).toBe(2);
-    expect(withActivity.kpis).toMatchObject({
-      hoursWatched: 1,
-      watchedInPeriod: { titlesTouched: 2, totalTitles: 5 },
-    });
     for (const shelves of [body, withActivity]) {
       expect(shelves).not.toHaveProperty('deadWeight');
-      expect(shelves.kpis).not.toHaveProperty('deadWeight');
       expect(shelves.mostPopularMovies[0]).toMatchObject({ mediaId: MEDIA, rank: 1 });
       expect(shelves.mostPopularMovies[0]).not.toHaveProperty('plays');
       expect(shelves.mostPopularMovies[0]).not.toHaveProperty('viewers');

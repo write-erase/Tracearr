@@ -151,6 +151,14 @@
     "resources": {
       "system": "",
       "perServer": "",
+      "programOnly": "",
+      "windowAverage": "",
+      "notReported": "",
+      "tokenRejected": "",
+      "noTraffic": "",
+      "needsPlugin": "",
+      "pluginProblem": "",
+      "lastReading": "",
       "average": "",
       "total": ""
     },
@@ -474,7 +482,6 @@
     "overview": {
       "lastUpdated": "Ultimo aggiornamento:",
       "totalItems": "Totale Oggetti",
-      "shows": "mostra",
       "added": "Aggiunto",
       "libraryGrowth": "Crescita Libreria",
       "failedToLoad": "Impossibile caricare le statistiche della libreria",
@@ -520,14 +527,15 @@
         "noMusic": {
           "title": "",
           "description": ""
-        }
+        },
+        "inOther": ""
       },
       "resolution": {
-        "tooltip": "",
-        "empty": "",
         "itemCount_one": "",
         "itemCount_other": ""
-      }
+      },
+      "shareNote": "",
+      "openFullSize": ""
     },
     "storage": {
       "totalStorage": "Memoria Totale",
@@ -551,7 +559,6 @@
       "duplicatesTitle": "",
       "duplicatesSubtitle": "",
       "growthPreChangeover": "",
-      "loadingDuplicates": "",
       "duplicatesFailed": "",
       "noDuplicatesTitle": "",
       "noDuplicatesDesc": "",
@@ -623,13 +630,15 @@
         "versions": "",
         "label": ""
       },
+      "shrinkPerMonth": "",
       "groupCount_one": "",
       "groupCount_other": "",
       "itemCount_one": "",
-      "itemCount_other": ""
+      "itemCount_other": "",
+      "predictedIn_one": "",
+      "predictedIn_other": ""
     },
     "watch": {
-      "watched": "Visti",
       "totalWatchTime": "Tempo Totale Di Visione",
       "completed": "Completato",
       "peakHour": "Ora Di Picco",
@@ -660,8 +669,8 @@
           "description": ""
         }
       },
-      "percentWatchedValue": "",
-      "avgPerItemValue": "",
+      "playedOfValue": "",
+      "avgPlaysPerItemValue": "",
       "top": {
         "movies": {
           "empty": {
@@ -760,11 +769,7 @@
         "titles_other": ""
       },
       "monthly": {
-        "watchCount": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watchCount": ""
       },
       "growth": {
         "empty": {
@@ -773,22 +778,16 @@
         }
       },
       "hourly": {
-        "watches": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watches": ""
       },
       "completion": {
         "inProgress": "",
-        "notStarted": "",
+        "notPlayedInRange": "",
         "empty": {
-          "title": "",
-          "description": ""
-        },
-        "tooltip_one": "",
-        "tooltip_other": ""
+          "title": ""
+        }
       },
+      "ownScale": "",
       "watchesValue_one": "",
       "watchesValue_other": ""
     }
@@ -2448,7 +2447,10 @@
     "interruptionDescription": "Uno o più servizi di backend non sono disponibili. Questa pagina si aggiornerà automaticamente quando la connettività viene ripristinata.",
     "unreachable": "",
     "restoreTitle": "Ripristino dal backup...",
+    "restoreDuration": "",
     "restoreFailed": "Ripristino fallito",
+    "restoreDataUnchanged": "",
+    "restoreRecovering": "",
     "restorePhase": {
       "validating": "Convalida backup",
       "creating_restore_point": "Creazione punto di ripristino",
@@ -2492,6 +2494,7 @@
     "lastSeen": "",
     "areaName": "",
     "areaPlaces": "",
+    "onlyServer": "",
     "noneInView": "",
     "showAll": "",
     "streamCount_one": "",
@@ -2507,12 +2510,14 @@
   },
   "devices": {
     "analyzedSessions": "",
+    "analyzedSessionsScope": "",
     "directPlayRate": "Tasso Di Riproduzione Diretta",
     "videoAndAudio": "",
     "uniqueDevices": "Dispositivi Unici",
     "uniqueCodecs": "Codec Unici",
     "deviceHealth": "Salute Del Dispositivo",
     "deviceHealthDesc": "Velocità di riproduzione diretta per tipo di dispositivo",
+    "deviceHealthOrder": "",
     "transcodeHotspots": "Hotspot Di Transcodifica",
     "transcodeHotspotsDesc": "Combinazioni che causano la maggior parte delle transcodifiche",
     "deviceAndCodec": "Dispositivo + Codec",
@@ -2521,13 +2526,16 @@
     "noTranscodeHotspots": "Nessun hotspot transcodifica",
     "compatibilityMatrix": "Matrice Di Compatibilità",
     "compatibilityMatrixDesc": "Percentuale di riproduzione diretta per dispositivo e codec video. Ordinato per volume di sessioni.",
+    "compatibilityMatrixServers": "",
     "noDeviceDataPeriod": "Nessun dato del dispositivo in questo periodo",
     "legend": "Legenda:",
     "directPlayHigh": "≥80% Diretto",
     "directPlayMid": "",
     "directPlayLow": "",
-    "analyzedSessionsTooltip_one": "",
-    "analyzedSessionsTooltip_other": ""
+    "transcodedOf_one": "",
+    "transcodedOf_other": "",
+    "compatibilityMatrixMinimum_one": "",
+    "compatibilityMatrixMinimum_other": ""
   },
   "downloads": {
     "dataDownloaded": "",
@@ -2546,12 +2554,23 @@
   "statsBandwidth": {
     "dataTransferred": "Dati Trasferiti",
     "avgBitrate": "Bitrate Medio",
-    "avgBitrateMbps": "Bitrate Medio (Mbps)",
     "peakBitrate": "",
     "totalWatchTime": "Tempo Totale Di Visione",
     "uniqueUsers": "Utenti Unici",
-    "dailyUsage": "Utilizzo Giornaliero Larghezza Di Banda",
-    "dailyUsageDesc": "Conteggio medio di bitrate e sessioni nel tempo",
+    "dailyUsage": "Utilizzo larghezza di banda",
+    "usageView": "",
+    "usageData": "",
+    "usageAverage": "",
+    "usageByWeek": "",
+    "usageByMonth": "",
+    "sessionsPerDay": "",
+    "sessionsPerWeek": "",
+    "sessionsPerMonth": "",
+    "listPeriod": "",
+    "wholeRange": "",
+    "serverPeak": "",
+    "serverPeaks": "",
+    "chooseServer": "",
     "noData": "Nessun dato di banda disponibile",
     "topPeopleTitle": "",
     "topPeopleCaption": "",
@@ -2563,6 +2582,7 @@
     "allStreams": "",
     "shareOfStreaming": "",
     "bandRange": "",
+    "streamsAtPeak_one": "",
     "streamsAtPeak_other": ""
   },
   "statsUsers": {

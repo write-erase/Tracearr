@@ -1,10 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 
-const { mockReverifyKillCondition, mockStoreActionResults } = vi.hoisted(() => ({
-  mockReverifyKillCondition: vi.fn(),
-  mockStoreActionResults: vi.fn().mockResolvedValue(undefined),
-}));
+const { mockReverifyKillCondition, mockStoreActionResults, mockReleaseRun, mockServerMode } =
+  vi.hoisted(() => ({
+    mockReverifyKillCondition: vi.fn(),
+    mockServerMode: vi.fn(() => 'ready'),
+    mockReleaseRun: vi.fn().mockResolvedValue(undefined),
+    mockStoreActionResults: vi.fn().mockResolvedValue(undefined),
+  }));
 
 vi.mock('../../services/automations/reverify.js', () => ({
   reverifyKillCondition: mockReverifyKillCondition,
@@ -14,11 +17,17 @@ vi.mock('../../services/automations/v2Integration.js', () => ({
   storeActionResults: mockStoreActionResults,
 }));
 
+vi.mock('../../services/automations/runRecorder.js', () => ({
+  releaseRun: mockReleaseRun,
+}));
+
 vi.mock('../../serverState.js', () => ({
   isMaintenance: vi.fn().mockReturnValue(false),
+  getServerMode: mockServerMode,
 }));
 
 const mockQueueAdd = vi.fn();
+const mockGetActive = vi.fn();
 const mockQueueClose = vi.fn();
 const mockWorkerClose = vi.fn();
 
@@ -26,6 +35,7 @@ vi.mock('bullmq', () => ({
   Queue: vi.fn().mockImplementation(function MockQueue() {
     return {
       add: mockQueueAdd,
+      getActive: mockGetActive,
       close: mockQueueClose,
       on: vi.fn(),
     };
@@ -34,6 +44,7 @@ vi.mock('bullmq', () => ({
     return {
       on: vi.fn(),
       close: mockWorkerClose,
+      once: vi.fn(),
     };
   }),
 }));
@@ -42,6 +53,7 @@ import {
   initKillQueue,
   enqueueKill,
   processKillJob,
+  startKillWorker,
   shutdownKillQueue,
   type KillJobData,
 } from '../killQueue.js';
@@ -53,7 +65,16 @@ import {
 import type { Job } from 'bullmq';
 
 function makeJob(data: KillJobData, attemptsMade = 0, attempts = 3): Job<KillJobData> {
-  return { data, attemptsMade, opts: { attempts } } as unknown as Job<KillJobData>;
+  const job = {
+    data,
+    attemptsMade,
+    opts: { attempts },
+    progress: 0,
+  } as unknown as Job<KillJobData>;
+  job.updateProgress = vi.fn(async (progress) => {
+    job.progress = progress;
+  });
+  return job;
 }
 
 /** A single-target (target: 'triggering') kill payload: trigger and target
@@ -257,10 +278,110 @@ describe('killQueue', () => {
         violationId: data.violationId,
         message: 'bye',
         isRetry: false,
+        waited: false,
+        triggerStopPending: expect.any(Function),
+        siblingStopUnderWay: expect.any(Function),
+        onStopping: expect.any(Function),
       });
       expect(mockStoreActionResults).toHaveBeenCalledWith(data.violationId, data.ruleId, [
         expect.objectContaining({ success: true, skipped: false }),
       ]);
+    });
+
+    it('sees another stop of the same match only once that one is past its own check', async () => {
+      initKillQueue('redis://localhost:6379');
+      const data = makeData();
+      const sibling = (progress: unknown, overrides: Partial<KillJobData> = {}) => ({
+        data: makeData({ violationId: data.violationId, ...overrides }),
+        progress,
+      });
+      const underWay = async (active: unknown[]) => {
+        mockGetActive.mockResolvedValue(active);
+        mockReverifyKillCondition.mockClear();
+        mockReverifyKillCondition.mockResolvedValue({ outcome: 'killed' });
+        await processKillJob(makeJob(data));
+        const [params] = mockReverifyKillCondition.mock.calls[0] as [
+          { siblingStopUnderWay: () => Promise<boolean> },
+        ];
+        return params.siblingStopUnderWay();
+      };
+
+      expect(await underWay([sibling('stopping')])).toBe(true);
+      expect(await underWay([sibling(0)])).toBe(false);
+      expect(await underWay([sibling('stopping', { violationId: randomUUID() })])).toBe(false);
+      expect(await underWay([sibling('stopping', { targetSessionId: data.targetSessionId })])).toBe(
+        false
+      );
+    });
+
+    it('is no longer stopping when it runs again after a stop that failed', async () => {
+      const job = makeJob(makeData(), 1);
+      job.progress = 'stopping';
+      mockReverifyKillCondition.mockImplementation(async () => {
+        expect(job.progress).toBe(0);
+        return { outcome: 'killed' };
+      });
+
+      await processKillJob(job);
+
+      expect(mockReverifyKillCondition).toHaveBeenCalledTimes(1);
+    });
+
+    describe('waiting for a stream to be seen again after a start', () => {
+      const MIN = 60_000;
+      const start = Date.UTC(2026, 11, 26, 12, 0, 0);
+      const at = (minutes: number) => vi.setSystemTime(start + minutes * MIN);
+      const seenSince = async () => {
+        mockReverifyKillCondition.mockClear();
+        await processKillJob(makeJob(makeData()));
+        const [params] = mockReverifyKillCondition.mock.calls[0] as [{ seenSince?: Date }];
+        return params.seenSince;
+      };
+      const restartWorker = async () => {
+        await shutdownKillQueue();
+        initKillQueue('redis://localhost:6379');
+        startKillWorker();
+      };
+
+      beforeEach(() => {
+        mockReverifyKillCondition.mockResolvedValue({ outcome: 'killed' });
+        mockServerMode.mockReturnValue('ready');
+        vi.useFakeTimers({ now: start, toFake: ['Date'] });
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('counts from the worker, not from the process, and ends after a while', async () => {
+        at(30);
+        await restartWorker();
+        at(31);
+        expect(await seenSince()).toEqual(new Date(start + 30 * MIN));
+        at(40);
+        expect(await seenSince()).toBeUndefined();
+      });
+
+      it('starts over when the worker is started again in the same process', async () => {
+        await restartWorker();
+        expect(await seenSince()).toEqual(new Date(start));
+        at(10);
+        expect(await seenSince()).toBeUndefined();
+
+        at(60);
+        await restartWorker();
+        expect(await seenSince()).toEqual(new Date(start + 60 * MIN));
+      });
+
+      it('lasts through a start that is slower than the wait', async () => {
+        mockServerMode.mockReturnValue('starting');
+        await restartWorker();
+        at(15);
+        expect(await seenSince()).toEqual(new Date(start));
+        mockServerMode.mockReturnValue('ready');
+        expect(await seenSince()).toEqual(new Date(start));
+        at(18);
+        expect(await seenSince()).toBeUndefined();
+      });
     });
 
     it('marks isRetry true when the job has a prior failed attempt', async () => {
@@ -290,6 +411,27 @@ describe('killQueue', () => {
           expect.objectContaining({ success: true, skipped: true, skipReason: outcome }),
         ]);
       }
+    });
+
+    it('releases the run only when the match no longer holds', async () => {
+      const data = makeData();
+      mockReverifyKillCondition.mockResolvedValue({ outcome: 'skipped_condition_cleared' });
+      await processKillJob(makeJob(data));
+      expect(mockReleaseRun).toHaveBeenCalledExactlyOnceWith(data.violationId);
+
+      mockReleaseRun.mockClear();
+      for (const result of [
+        { outcome: 'killed' },
+        { outcome: 'refused', error: 'no' },
+        { outcome: 'failed', error: 'boom' },
+        { outcome: 'skipped_already_stopped' },
+        { outcome: 'skipped_rule_gone' },
+        { outcome: 'skipped_condition_cleared', skipReason: 'server_historical' },
+      ]) {
+        mockReverifyKillCondition.mockResolvedValue(result);
+        await processKillJob(makeJob(makeData(), 2, 3));
+      }
+      expect(mockReleaseRun).not.toHaveBeenCalled();
     });
 
     it('stores a failed outcome as unsuccessful on the final attempt', async () => {

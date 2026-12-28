@@ -37,6 +37,7 @@ import { usePendingViolationsCount, useRequestsConfigured, useVersion } from '@/
 import { useAuth } from '@/hooks/useAuth';
 import { useSocket } from '@/hooks/useSocket';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/formatters';
 import { withRangeParams } from '@/lib/rangeParams';
 import { RELEASE_NOTES, selectReopen, type WhatsNewSections } from '@/lib/releaseNotes';
 
@@ -46,7 +47,9 @@ function PendingViolationsBadge({ enabled }: { enabled: boolean }) {
 
   return (
     <>
-      <SidebarMenuBadge className="bg-warning/10 text-warning">{count}</SidebarMenuBadge>
+      <SidebarMenuBadge className="bg-warning/10 text-warning">
+        {formatNumber(count)}
+      </SidebarMenuBadge>
       <span
         data-testid="nav-count-dot"
         className="bg-warning absolute top-1.5 right-1.5 hidden size-1.5 rounded-full group-data-[collapsible=icon]:block"

@@ -56,7 +56,8 @@
     "connected": "Připojeno",
     "saving": "Ukládání...",
     "dismissing": "Odmítání...",
-    "acknowledging": "Potvrzování..."
+    "acknowledging": "Potvrzování...",
+    "unreachable": ""
   },
   "playback": {
     "playing": "Přehrává se",
@@ -179,7 +180,9 @@
     "selectRow": "Vybrat řádek",
     "pageOf": "",
     "pagination": "",
-    "goToPage": ""
+    "goToPage": "",
+    "sortedAscending": "",
+    "sortedDescending": ""
   },
   "filters": {
     "clearAll": "",
@@ -226,10 +229,10 @@
     "user_few": "",
     "user_many": "",
     "user_other": "{{count}} uživatelé",
-    "session_one": "{{count}} relace",
+    "session_one": "{{count, number}} relace",
     "session_few": "",
     "session_many": "",
-    "session_other": "{{count}} relace",
+    "session_other": "{{count, number}} relace",
     "download_one": "",
     "download_few": "",
     "download_many": "",
@@ -318,6 +321,7 @@
     "noSessionsFound": "Nenalezeny žádné relace",
     "noUserData": "Nejsou k dispozici žádná uživatelská data",
     "noPlayData": "",
+    "nothingPlayedInRange": "",
     "noLocationData": ""
   },
   "confirmations": {

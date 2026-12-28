@@ -155,6 +155,14 @@
     "resources": {
       "system": "",
       "perServer": "",
+      "programOnly": "",
+      "windowAverage": "",
+      "notReported": "",
+      "tokenRejected": "",
+      "noTraffic": "",
+      "needsPlugin": "",
+      "pluginProblem": "",
+      "lastReading": "",
       "average": "",
       "total": ""
     },
@@ -522,7 +530,6 @@
     "overview": {
       "lastUpdated": "Naposledy aktualizováno:",
       "totalItems": "Celkem položek",
-      "shows": "seriály",
       "added": "Přidáno",
       "libraryGrowth": "Růst knihovny",
       "failedToLoad": "Nepodařilo se načíst statistiky knihovny",
@@ -576,16 +583,17 @@
         "noMusic": {
           "title": "",
           "description": ""
-        }
+        },
+        "inOther": ""
       },
       "resolution": {
-        "tooltip": "",
-        "empty": "",
         "itemCount_one": "",
         "itemCount_few": "",
         "itemCount_many": "",
         "itemCount_other": ""
-      }
+      },
+      "shareNote": "",
+      "openFullSize": ""
     },
     "storage": {
       "totalStorage": "Celkový počet úložišť",
@@ -609,7 +617,6 @@
       "duplicatesTitle": "",
       "duplicatesSubtitle": "",
       "growthPreChangeover": "",
-      "loadingDuplicates": "",
       "duplicatesFailed": "",
       "noDuplicatesTitle": "",
       "noDuplicatesDesc": "",
@@ -687,6 +694,7 @@
         "versions": "",
         "label": ""
       },
+      "shrinkPerMonth": "",
       "groupCount_one": "",
       "groupCount_few": "",
       "groupCount_many": "",
@@ -694,10 +702,13 @@
       "itemCount_one": "",
       "itemCount_few": "",
       "itemCount_many": "",
-      "itemCount_other": ""
+      "itemCount_other": "",
+      "predictedIn_one": "",
+      "predictedIn_few": "",
+      "predictedIn_many": "",
+      "predictedIn_other": ""
     },
     "watch": {
-      "watched": "Zhlédnuto",
       "totalWatchTime": "Celkový čas sledování",
       "completed": "Dokončeno",
       "peakHour": "Špičková hodina",
@@ -728,8 +739,8 @@
           "description": ""
         }
       },
-      "percentWatchedValue": "",
-      "avgPerItemValue": "",
+      "playedOfValue": "",
+      "avgPlaysPerItemValue": "",
       "top": {
         "movies": {
           "empty": {
@@ -834,11 +845,7 @@
         "titles_other": ""
       },
       "monthly": {
-        "watchCount": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watchCount": ""
       },
       "growth": {
         "empty": {
@@ -847,24 +854,16 @@
         }
       },
       "hourly": {
-        "watches": "",
-        "empty": {
-          "title": "",
-          "description": ""
-        }
+        "watches": ""
       },
       "completion": {
         "inProgress": "",
-        "notStarted": "",
+        "notPlayedInRange": "",
         "empty": {
-          "title": "",
-          "description": ""
-        },
-        "tooltip_one": "",
-        "tooltip_few": "",
-        "tooltip_many": "",
-        "tooltip_other": ""
+          "title": ""
+        }
       },
+      "ownScale": "",
       "watchesValue_one": "",
       "watchesValue_few": "",
       "watchesValue_many": "",
@@ -2568,7 +2567,10 @@
     "interruptionDescription": "Jedna nebo více služeb backendu je nedostupná. Tato stránka se automaticky obnoví, jakmile bude obnoveno připojení.",
     "unreachable": "",
     "restoreTitle": "Obnovení ze zálohy...",
+    "restoreDuration": "",
     "restoreFailed": "Obnovení se nezdařilo",
+    "restoreDataUnchanged": "",
+    "restoreRecovering": "",
     "restorePhase": {
       "validating": "Ověřování zálohy",
       "creating_restore_point": "Vytváření bodu obnovení",
@@ -2612,6 +2614,7 @@
     "lastSeen": "",
     "areaName": "",
     "areaPlaces": "",
+    "onlyServer": "",
     "noneInView": "",
     "showAll": "",
     "streamCount_one": "",
@@ -2637,12 +2640,14 @@
   },
   "devices": {
     "analyzedSessions": "",
+    "analyzedSessionsScope": "",
     "directPlayRate": "Míra přímého přehrávání",
     "videoAndAudio": "Video + zvuk",
     "uniqueDevices": "Unikátní zařízení",
     "uniqueCodecs": "Unikátní kodeky",
     "deviceHealth": "Zdraví zařízení",
     "deviceHealthDesc": "Rychlost přímého přehrávání podle typu zařízení",
+    "deviceHealthOrder": "",
     "transcodeHotspots": "Hotspoty překódování",
     "transcodeHotspotsDesc": "Kombinace, které způsobují nejvíce transkódů",
     "deviceAndCodec": "Zařízení + kodek",
@@ -2651,15 +2656,20 @@
     "noTranscodeHotspots": "Žádné hotspoty překódování",
     "compatibilityMatrix": "Matice kompatibility",
     "compatibilityMatrixDesc": "Míra přímého přehrávání podle zařízení a video kodeku. Seřazeno podle počtu relací.",
+    "compatibilityMatrixServers": "",
     "noDeviceDataPeriod": "Žádná data zařízení v tomto období",
     "legend": "Legenda:",
     "directPlayHigh": "≥80% Přímé",
     "directPlayMid": "",
     "directPlayLow": "",
-    "analyzedSessionsTooltip_one": "",
-    "analyzedSessionsTooltip_few": "",
-    "analyzedSessionsTooltip_many": "",
-    "analyzedSessionsTooltip_other": ""
+    "transcodedOf_one": "",
+    "transcodedOf_few": "",
+    "transcodedOf_many": "",
+    "transcodedOf_other": "",
+    "compatibilityMatrixMinimum_one": "",
+    "compatibilityMatrixMinimum_few": "",
+    "compatibilityMatrixMinimum_many": "",
+    "compatibilityMatrixMinimum_other": ""
   },
   "downloads": {
     "dataDownloaded": "",
@@ -2680,12 +2690,23 @@
   "statsBandwidth": {
     "dataTransferred": "Přenesené údaje",
     "avgBitrate": "Prům. bitrate",
-    "avgBitrateMbps": "Průměrný bitrate (Mbps)",
     "peakBitrate": "Špička: {{value}} Mbps",
     "totalWatchTime": "Celkový čas sledování",
     "uniqueUsers": "Unikátní uživatelé",
-    "dailyUsage": "Denní využití šířky pásma",
-    "dailyUsageDesc": "Průměrná bitrate a počet relací v průběhu času",
+    "dailyUsage": "Využití šířky pásma",
+    "usageView": "",
+    "usageData": "",
+    "usageAverage": "",
+    "usageByWeek": "",
+    "usageByMonth": "",
+    "sessionsPerDay": "",
+    "sessionsPerWeek": "",
+    "sessionsPerMonth": "",
+    "listPeriod": "",
+    "wholeRange": "",
+    "serverPeak": "",
+    "serverPeaks": "",
+    "chooseServer": "",
     "noData": "Nejsou k dispozici žádná data o šířce pásma",
     "topPeopleTitle": "",
     "topPeopleCaption": "",
@@ -2697,6 +2718,9 @@
     "allStreams": "",
     "shareOfStreaming": "",
     "bandRange": "",
+    "streamsAtPeak_one": "",
+    "streamsAtPeak_few": "",
+    "streamsAtPeak_many": "",
     "streamsAtPeak_other": ""
   },
   "statsUsers": {

@@ -189,7 +189,7 @@ export const SERVER_PROFILES: Record<ServerType, ServerProfile> = {
     reusesItemKeys: false,
     addServerAuth: 'siloPairing',
     memberSignIn: 'siloPairing',
-    reportsBandwidth: false,
+    reportsBandwidth: true,
     reportsTranscodeTrackBitrates: false,
     importsTautulliHistory: false,
     serverHistoryImport: 'silo',

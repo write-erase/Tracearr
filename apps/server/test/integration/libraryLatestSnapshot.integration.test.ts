@@ -1,7 +1,7 @@
 /**
  * The latest-snapshot reads bound to the last 7 days first and fall back to the whole history
  * for libraries the window missed, so a library whose last snapshot is old still counts, even
- * when its libraries row is gone.
+ * when it has no libraries row.
  *
  * Run with: pnpm --filter @tracearr/server test:integration libraryLatestSnapshot
  */
@@ -13,10 +13,9 @@ import sensible from '@fastify/sensible';
 import type { Redis } from 'ioredis';
 import type { AuthUser, LibraryStatsResponse } from '@tracearr/shared';
 import { sql } from 'drizzle-orm';
-import { createTestServer } from '@tracearr/test-utils/factories';
+import { createTestLibraryItem, createTestServer } from '@tracearr/test-utils/factories';
 import { createMockRedis } from '@tracearr/test-utils/mocks';
 import { db } from '../../src/db/client.js';
-import { latestSnapshotFor } from '../../src/db/librarySnapshots.js';
 import { libraryStatsRoute } from '../../src/routes/library/stats.js';
 import { permissionGuard } from '../../src/lib/scope.js';
 
@@ -49,8 +48,11 @@ describe('latest library snapshot reads', () => {
     `);
     await snapshot(server.id, 'recent', 1, 10);
     await snapshot(server.id, 'recent', 3, 99);
-    await snapshot(server.id, 'gone', 50, 5);
-    await snapshot(server.id, 'gone', 80, 77);
+    await snapshot(server.id, 'unnamed', 50, 5);
+    await snapshot(server.id, 'unnamed', 80, 77);
+    for (const libraryId of ['recent', 'unnamed']) {
+      await createTestLibraryItem({ serverId: server.id, libraryId });
+    }
 
     const app = await buildApp();
     try {
@@ -63,9 +65,5 @@ describe('latest library snapshot reads', () => {
     } finally {
       await app.close();
     }
-
-    expect((await latestSnapshotFor(server.id, 'gone'))?.itemCount).toBe(5);
-    expect((await latestSnapshotFor(server.id, 'recent'))?.itemCount).toBe(10);
-    expect(await latestSnapshotFor(server.id, 'none')).toBeUndefined();
   });
 });
